@@ -102,14 +102,10 @@ export function LaunchView({
         <h1 className="hero-title">{srvName}</h1>
 
         {showSeasonOnHome && season && season.seasonId !== null && (
-          <div className={`hero-season-pill ${winter ? "frosted" : ""}`}>
-            <span
-              className="season-dot"
-              style={{ background: seasonAccentColor(season.seasonId) }}
-            />
-            <span className="hero-season-label">Сезон ловли:</span>
+          <p className="hero-season-plain">
+            Сезон ловли:{" "}
             <strong style={{ color: seasonAccentColor(season.seasonId) }}>{season.label}</strong>
-          </div>
+          </p>
         )}
       </section>
 

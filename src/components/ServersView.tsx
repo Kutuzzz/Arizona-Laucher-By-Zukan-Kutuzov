@@ -1,4 +1,4 @@
-import { Activity, Clock, Lock, Play, RefreshCw, Star } from "lucide-react";
+import { Lock, Play, RefreshCw, Star } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { pingServer } from "../api";
 import type { PlaytimeSnapshot, SavedLogin, SeasonInfo, ServerInfo } from "../types";
@@ -284,7 +284,6 @@ export function ServersView({
 
                 <div className="s2-stat-tile">
                   <div className="s2-stat-label">
-                    <Clock size={12} />
                     <span>Наиграно на сервере</span>
                     {isCurrentlyPlayingHere && <span className="s2-live-badge">В игре</span>}
                   </div>
@@ -311,19 +310,13 @@ export function ServersView({
                         <span>{activeSeason.label}</span>
                       </>
                     ) : (
-                      "Загрузка..."
+                      "..."
                     )}
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  className="s2-stat-tile s2-ping-tile"
-                  title="Нажмите, чтобы перемерить пинг"
-                  onClick={triggerReping}
-                >
+                <button type="button" className="s2-stat-tile s2-ping-tile" onClick={triggerReping}>
                   <div className="s2-stat-label">
-                    <Activity size={12} />
                     <span>Пинг сервера</span>
                   </div>
                   <div
@@ -339,7 +332,6 @@ export function ServersView({
                         ? `${activePing} мс`
                         : "—"}
                   </div>
-                  <div className="s2-stat-hint">SA:MP UDP · нажмите для замера</div>
                 </button>
               </div>
 

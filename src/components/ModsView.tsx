@@ -88,7 +88,7 @@ export function ModsView({
         {loading && mods.length === 0 ? (
           <div className="empty-state">
             <Loader2 size={24} className="spin" style={{ color: "var(--accent)" }} />
-            <span>Загружаем каталог модов Arizona RP...</span>
+            <span>Загружаем актуальные данные</span>
           </div>
         ) : filtered.length === 0 ? (
           <div className="empty-state">

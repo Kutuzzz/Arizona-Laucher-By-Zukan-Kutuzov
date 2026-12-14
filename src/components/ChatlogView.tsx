@@ -9,8 +9,6 @@ interface ChatlogViewProps {
   onNotify: (msg: string, isError?: boolean) => void;
 }
 
-type CategoryFilter = "all" | "connections" | "money" | "vip";
-
 interface ColorSpan {
   offset: number;
   color: string | null;
@@ -61,7 +59,6 @@ export function ChatlogView({ winterMode, onNotify }: ChatlogViewProps) {
   const [globalHits, setGlobalHits] = useState<ChatlogSearchHit[] | null>(null);
   const [query, setQuery] = useState("");
   const [globalSearch, setGlobalSearch] = useState(false);
-  const [filter, setFilter] = useState<CategoryFilter>("all");
   const [loadingList, setLoadingList] = useState(false);
   const [loadingBody, setLoadingBody] = useState(false);
 
@@ -112,7 +109,7 @@ export function ChatlogView({ winterMode, onNotify }: ChatlogViewProps) {
       }
 
       setLoadingBody(true);
-      void readChatlogFile(selectedFile, query.trim(), filter)
+      void readChatlogFile(selectedFile, query.trim(), "all")
         .then((res) => {
           if (!cancelled) setContent(res);
         })
@@ -128,7 +125,7 @@ export function ChatlogView({ winterMode, onNotify }: ChatlogViewProps) {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [selectedFile, query, filter, globalSearch, onNotify]);
+  }, [selectedFile, query, globalSearch, onNotify]);
 
   const copyLine = (clean: string) => {
     void navigator.clipboard
@@ -143,7 +140,7 @@ export function ChatlogView({ winterMode, onNotify }: ChatlogViewProps) {
 
       <div className="panel-header">
         <div>
-          <h2 className="panel-title">Умный чатлог</h2>
+          <h2 className="panel-title">Чатлог</h2>
           <p className="panel-subtitle">
             Поиск по сессиям Arizona RP · клик по строке копирует её без цветовых тегов
           </p>
@@ -223,34 +220,11 @@ export function ChatlogView({ winterMode, onNotify }: ChatlogViewProps) {
             </button>
           </div>
 
-          {!globalSearch && (
-            <div className="filter-group">
-              {(
-                [
-                  { id: "all", label: "Все строки" },
-                  { id: "connections", label: "Подключения" },
-                  { id: "money", label: "Деньги / Сделки" },
-                  { id: "vip", label: "VIP / Объявления" },
-                ] as const
-              ).map((chip) => (
-                <button
-                  key={chip.id}
-                  type="button"
-                  className={`btn-ghost ${filter === chip.id ? "active" : ""}`}
-                  style={{ height: 28, fontSize: 11.5, padding: "0 10px" }}
-                  onClick={() => setFilter(chip.id)}
-                >
-                  {chip.label}
-                </button>
-              ))}
-            </div>
-          )}
-
           <div className="chatlog-lines scroll-body mono">
             {loadingBody ? (
               <div className="empty-state">
                 <Loader2 size={22} className="spin" style={{ color: "var(--accent)" }} />
-                <span>Чтение чатлога...</span>
+                <span>Загружаем актуальные данные</span>
               </div>
             ) : globalHits !== null ? (
               globalHits.length === 0 ? (

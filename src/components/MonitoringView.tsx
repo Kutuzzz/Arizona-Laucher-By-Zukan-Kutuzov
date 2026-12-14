@@ -1,4 +1,4 @@
-import { Building2, Copy, Gavel, Hash, Home, Loader2, Search, Store, User } from "lucide-react";
+import { Copy, Home, Loader2, Search, Store, User } from "lucide-react";
 import { useState } from "react";
 import { fetchSpecialProperties, searchMonitoring, searchPropertyById } from "../api";
 import type {
@@ -236,7 +236,7 @@ export function MonitoringView({
       <div className="mon-row-main">
         <span className={`mon-id-badge tabular ${kind}`}>
           {kind === "house" ? <Home size={11} /> : <Store size={11} />}
-          <span>№ {item.id}</span>
+          <span>{item.id}</span>
         </span>
         {showOwner && item.owner && (
           <button
@@ -286,7 +286,6 @@ export function MonitoringView({
             className={`btn-ghost ${mode === "search" ? "active" : ""}`}
             onClick={() => setMode("search")}
           >
-            <Search size={13} />
             <span>Поиск</span>
           </button>
           <button
@@ -294,7 +293,6 @@ export function MonitoringView({
             className={`btn-ghost ${mode === "byId" ? "active" : ""}`}
             onClick={() => setMode("byId")}
           >
-            <Hash size={13} />
             <span>По ID</span>
           </button>
           <button
@@ -303,7 +301,6 @@ export function MonitoringView({
             disabled={loading}
             onClick={() => void runSpecial("state")}
           >
-            <Building2 size={13} />
             <span>В госе</span>
           </button>
           <button
@@ -312,7 +309,6 @@ export function MonitoringView({
             disabled={loading}
             onClick={() => void runSpecial("auction")}
           >
-            <Gavel size={13} />
             <span>Аукцион</span>
           </button>
         </div>
@@ -398,7 +394,7 @@ export function MonitoringView({
                 onClick={() => void runIdSearch()}
               >
                 {loading ? <Loader2 size={14} className="spin" /> : <Search size={14} />}
-                <span>{loading ? "Загрузка..." : "Найти по ID"}</span>
+                <span>{loading ? "Загружаем актуальные данные" : "Найти по ID"}</span>
               </button>
             </div>
           ) : (
@@ -596,7 +592,7 @@ export function MonitoringView({
                 }}
               >
                 {loading ? <Loader2 size={14} className="spin" /> : <Search size={14} />}
-                <span>{loading ? "Загрузка карты..." : "Найти имущество"}</span>
+                <span>{loading ? "Загружаем актуальные данные" : "Найти имущество"}</span>
               </button>
             </div>
           )}
@@ -606,9 +602,9 @@ export function MonitoringView({
           <div className="mon-results-head">
             <span className="section-heading">
               {mode === "state"
-                ? "Имущество в госе (все серверы)"
+                ? "Имущество в госе"
                 : mode === "auction"
-                  ? "Имущество на аукционе (все серверы)"
+                  ? "Имущество на аукционе"
                   : mode === "byId"
                     ? "Результат поиска по ID"
                     : "Результаты мониторинга"}
@@ -626,7 +622,7 @@ export function MonitoringView({
             {loading ? (
               <div className="empty-state">
                 <Loader2 size={24} className="spin" style={{ color: "var(--accent)" }} />
-                <span>Загружаем актуальные данные с карты Arizona RP...</span>
+                <span>Загружаем актуальные данные</span>
               </div>
             ) : errMsg ? (
               <div className="empty-state" style={{ color: "#fca5a5" }}>
@@ -658,7 +654,7 @@ export function MonitoringView({
                           className={`mon-id-badge tabular ${entry.propType === "house" ? "house" : "business"}`}
                         >
                           {entry.propType === "house" ? <Home size={11} /> : <Store size={11} />}
-                          <span>№ {entry.item.id}</span>
+                          <span>{entry.item.id}</span>
                         </span>
                         {entry.item.status === "state" ? (
                           <span className="mon-status-pill state">В госе</span>

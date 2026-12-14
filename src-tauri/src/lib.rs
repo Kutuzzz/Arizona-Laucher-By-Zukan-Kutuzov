@@ -176,6 +176,14 @@ pub fn run() {
             }
             let _ = tray_builder.build(app)?;
 
+            if let Some(win) = app.get_webview_window("main") {
+                if let Ok(win_icon) =
+                    tauri::image::Image::from_bytes(include_bytes!("../icons/128x128.png"))
+                {
+                    let _ = win.set_icon(win_icon);
+                }
+            }
+
             let (start_compact, game_path, config_dir) = {
                 let state = app.state::<AppState>();
                 let cfg = state.config.lock().ok();

@@ -457,26 +457,11 @@ select:focus-visible {
   margin-top: 12px;
 }
 
-.hero-season-pill {
-  margin-top: 12px;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 12px;
-  border-radius: var(--radius-sm);
-  background: rgba(11, 17, 27, 0.42);
-  backdrop-filter: blur(16px) saturate(150%);
-  border: 1px solid var(--border-subtle);
-  box-shadow: var(--glass-highlight);
-  font-size: 12.5px;
-}
-
-.hero-season-pill.frosted {
-  border-color: rgba(203, 238, 255, 0.36);
-}
-
-.hero-season-label {
+.hero-season-plain {
+  margin-top: 10px;
+  font-size: 13.5px;
   color: var(--text-secondary);
+  letter-spacing: 0.01em;
 }
 
 .season-dot {
@@ -2282,7 +2267,8 @@ select:focus-visible {
   text-align: left;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: flex-start;
+  gap: 4px;
 }
 
 .s2-ping-tile {
@@ -2803,6 +2789,7 @@ select:focus-visible {
 .app-shell[data-winter="true"] .s2-ping-tile,
 .app-shell[data-winter="true"] .compact-flag-btn,
 .app-shell[data-winter="true"] .compact-icon-btn,
+.app-shell[data-winter="true"] .dock-input-wrap,
 .app-shell[data-winter="true"] .dock-select-btn,
 .app-shell[data-winter="true"] .chatlog-file-btn {
   border-color: rgba(196, 234, 255, 0.32);
