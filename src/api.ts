@@ -1,11 +1,14 @@
-import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import type {
+  ArizonaModItem,
   GameCheckStatus,
   LauncherConfig,
   LaunchResult,
-  MoonScriptsOverview,
+  ModActionResult,
+  ModInstallProgress,
   OfficialImportResult,
   ServerInfo,
 } from "./types";
@@ -23,13 +26,13 @@ export function isTauriRuntime(): boolean {
 const PREVIEW_CONFIG: LauncherConfig = {
   gamePath: "C:\\Games\\Arizona launcher",
   nickname: "Zukan_Kutuzov",
-  selectedServer: 1,
-  favoriteServers: [1, 2, 7, 101],
-  profiles: [
-    { id: "default", label: "Основной", nickname: "Zukan_Kutuzov", serverNumber: 1 },
-    { id: "reserve", label: "Запасной", nickname: "Artem_Torbov", serverNumber: 8 },
+  selectedServer: 8,
+  favoriteServers: [],
+  savedLogins: [
+    { id: "login-1", nickname: "Zukan_Kutuzov", serverNumber: 8 },
+    { id: "login-2", nickname: "Artem_Torbov", serverNumber: 1 },
   ],
-  activeProfileId: "default",
+  installedMods: {},
   launchParams: {
     memoryMb: 2048,
     widescreen: true,
@@ -46,15 +49,7 @@ const PREVIEW_CONFIG: LauncherConfig = {
     cdn: "1,1,1",
   },
   appearance: {
-    wallpaperId: "mountain-dusk",
-    customWallpaperPath: null,
     winterMode: false,
-    winterWallpaperMode: "winter-highway",
-    snowEffect: true,
-  },
-  behavior: {
-    minimizeToTrayOnLaunch: true,
-    closeToTray: false,
   },
 };
 
@@ -160,54 +155,72 @@ const PREVIEW_SERVERS: ServerInfo[] = [
   },
 ];
 
-let previewConfigState: LauncherConfig = structuredClone(PREVIEW_CONFIG);
-let previewScripts: MoonScriptsOverview = {
-  moonloaderFound: true,
-  moonloaderPath: "C:\\Games\\Arizona launcher\\moonloader",
-  scripts: [
-    {
-      fileName: "AutoReboot.lua",
-      displayName: "AutoReboot",
-      enabled: true,
-      compiled: false,
-      sizeBytes: 2410,
-    },
-    {
-      fileName: "SF Integration.lua",
-      displayName: "SF Integration",
-      enabled: true,
-      compiled: false,
-      sizeBytes: 4120,
-    },
-    {
-      fileName: "reload_all.lua",
-      displayName: "reload_all",
-      enabled: true,
-      compiled: false,
-      sizeBytes: 1180,
-    },
-    {
-      fileName: "fast_connect.luac",
-      displayName: "fast_connect",
-      enabled: true,
-      compiled: true,
-      sizeBytes: 18400,
-    },
-    {
-      fileName: "hud_helper.lua.disabled",
-      displayName: "hud_helper",
-      enabled: false,
-      compiled: false,
-      sizeBytes: 9820,
-    },
-  ],
-};
+let previewMods: ArizonaModItem[] = [
+  {
+    id: 1,
+    title: "Moonloader",
+    author: "FYP",
+    version: "26.7.1",
+    shortDescription:
+      "MoonLoader — современный мод для GTA San Andreas для загрузки Lua-скриптов и плагинов.",
+    description:
+      "MoonLoader вносит возможность загрузки Lua-скриптов в игру, поддерживает библиотеки CLEO и SAMPFUNCS.",
+    category: "script",
+    imageUrl: "",
+    monthDownloads: 1563,
+    totalDownloads: 185696,
+    dependencyModsIds: [],
+    isTopOfMonth: true,
+    installed: true,
+  },
+  {
+    id: 72,
+    title: "Anti-AFK",
+    author: "Arizona",
+    version: "1",
+    shortDescription: "Плагин предотвращает уход в AFK при сворачивании игры.",
+    description: "Плагин предотвращает уход в AFK при сворачивании игры.",
+    category: "script",
+    imageUrl: "",
+    monthDownloads: 1451,
+    totalDownloads: 62087,
+    dependencyModsIds: [],
+    isTopOfMonth: true,
+    installed: false,
+  },
+  {
+    id: 75,
+    title: "Arizona Helper",
+    author: "MTG MODS",
+    version: "1.9.1",
+    shortDescription: "Универсальный хелпер для игроков Arizona Online с биндером и меню /helper.",
+    description: "Универсальный хелпер для фракций и удобного управления.",
+    category: "script",
+    imageUrl: "",
+    monthDownloads: 1268,
+    totalDownloads: 13667,
+    dependencyModsIds: [1],
+    isTopOfMonth: false,
+    installed: false,
+  },
+  {
+    id: 23,
+    title: "Смена времени и погоды",
+    author: "Cosmo",
+    version: "3",
+    shortDescription: "Скрипт для локальной смены времени (/st) и погоды (/sw) в игре.",
+    description: "Позволяет задать и зафиксировать комфортное время суток и погоду.",
+    category: "script",
+    imageUrl: "",
+    monthDownloads: 1172,
+    totalDownloads: 145268,
+    dependencyModsIds: [1],
+    isTopOfMonth: false,
+    installed: false,
+  },
+];
 
-export function toAssetUrl(localPath: string | null): string | null {
-  if (!localPath) return null;
-  if (!isTauriRuntime()) return null;
-  return convertFileSrc(localPath);
-}
+let previewConfigState: LauncherConfig = structuredClone(PREVIEW_CONFIG);
 
 export async function getConfig(): Promise<LauncherConfig> {
   if (!isTauriRuntime()) return structuredClone(previewConfigState);
@@ -242,11 +255,6 @@ export async function importOfficialSettings(): Promise<OfficialImportResult> {
   return invoke<OfficialImportResult>("import_official_settings");
 }
 
-export async function setCustomWallpaper(sourcePath: string): Promise<LauncherConfig> {
-  if (!isTauriRuntime()) return structuredClone(previewConfigState);
-  return invoke<LauncherConfig>("set_custom_wallpaper", { sourcePath });
-}
-
 export async function getConfigDir(): Promise<string> {
   if (!isTauriRuntime()) return "C:\\Users\\pavel\\AppData\\Roaming\\Arizona Launcher by Kutuzov";
   return invoke<string>("get_config_dir");
@@ -259,16 +267,12 @@ export async function fetchServers(): Promise<ServerInfo[]> {
 
 export async function checkGameDir(gamePathOverride?: string): Promise<GameCheckStatus> {
   if (!isTauriRuntime()) {
-    const activeCount = previewScripts.scripts.filter((s) => s.enabled).length;
     return {
       valid: true,
       gameDir: gamePathOverride || previewConfigState.gamePath,
       hasGtaExe: true,
       hasArizonaAsi: true,
-      hasMoonloader: true,
       missingCritical: [],
-      activeScriptsCount: activeCount,
-      totalScriptsCount: previewScripts.scripts.length,
     };
   }
   return invoke<GameCheckStatus>("check_game_dir", {
@@ -302,31 +306,44 @@ export async function openFolder(path: string): Promise<void> {
   await invoke("open_folder", { path });
 }
 
-export async function listMoonloaderScripts(
-  gamePathOverride?: string,
-): Promise<MoonScriptsOverview> {
-  if (!isTauriRuntime()) return structuredClone(previewScripts);
-  return invoke<MoonScriptsOverview>("list_moonloader_scripts", {
-    gamePathOverride: gamePathOverride ?? null,
-  });
+export async function fetchArizonaMods(): Promise<ArizonaModItem[]> {
+  if (!isTauriRuntime()) return structuredClone(previewMods);
+  return invoke<ArizonaModItem[]>("fetch_arizona_mods");
 }
 
-export async function toggleMoonloaderScript(
-  fileName: string,
-  enable: boolean,
-): Promise<MoonScriptsOverview> {
+export async function installArizonaMod(params: {
+  modId: number;
+  version: string;
+  title: string;
+}): Promise<ModActionResult> {
   if (!isTauriRuntime()) {
-    previewScripts = {
-      ...previewScripts,
-      scripts: previewScripts.scripts.map((s) => {
-        if (s.fileName !== fileName) return s;
-        const nextName = enable ? s.fileName.replace(/\.disabled$/i, "") : `${s.fileName}.disabled`;
-        return { ...s, fileName: nextName, enabled: enable };
-      }),
-    };
-    return structuredClone(previewScripts);
+    previewMods = previewMods.map((m) => (m.id === params.modId ? { ...m, installed: true } : m));
+    return { success: true, message: `Мод «${params.title}» установлен`, filesCount: 3 };
   }
-  return invoke<MoonScriptsOverview>("toggle_moonloader_script", { fileName, enable });
+  return invoke<ModActionResult>("install_arizona_mod", params);
+}
+
+export async function uninstallArizonaMod(params: {
+  modId: number;
+  version: string;
+  title: string;
+}): Promise<ModActionResult> {
+  if (!isTauriRuntime()) {
+    previewMods = previewMods.map((m) => (m.id === params.modId ? { ...m, installed: false } : m));
+    return { success: true, message: `Мод «${params.title}» удалён`, filesCount: 3 };
+  }
+  return invoke<ModActionResult>("uninstall_arizona_mod", params);
+}
+
+export async function onModProgress(
+  handler: (progress: ModInstallProgress) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<ModInstallProgress>("arizona-mod-progress", (event) => {
+    handler(event.payload);
+  });
 }
 
 export async function pickGameDirectory(): Promise<string | null> {
@@ -335,17 +352,6 @@ export async function pickGameDirectory(): Promise<string | null> {
     directory: true,
     multiple: false,
     title: "Выберите папку с игрой Arizona RP (где находится gta_sa.exe)",
-  });
-  return typeof selected === "string" ? selected : null;
-}
-
-export async function pickWallpaperFile(): Promise<string | null> {
-  if (!isTauriRuntime()) return null;
-  const selected = await open({
-    directory: false,
-    multiple: false,
-    title: "Выберите изображение для фона лаунчера",
-    filters: [{ name: "Изображения", extensions: ["jpg", "jpeg", "png", "webp"] }],
   });
   return typeof selected === "string" ? selected : null;
 }
@@ -363,9 +369,4 @@ export async function toggleMaximizeWindow(): Promise<void> {
 export async function closeWindow(): Promise<void> {
   if (!isTauriRuntime()) return;
   await getCurrentWindow().close();
-}
-
-export async function startWindowDrag(): Promise<void> {
-  if (!isTauriRuntime()) return;
-  await getCurrentWindow().startDragging();
 }

@@ -1,108 +1,210 @@
-import { FolderOpen, Package, RefreshCw } from "lucide-react";
-import type { MoonScriptsOverview } from "../types";
+import { Check, Download, Loader2, Package, RefreshCw, Search, Trash2 } from "lucide-react";
+import { useMemo, useState } from "react";
+import type { ArizonaModItem, ModInstallProgress } from "../types";
 
 interface ModsViewProps {
-  overview: MoonScriptsOverview | null;
+  mods: ArizonaModItem[];
   loading: boolean;
+  busyModId: number | null;
+  progress: ModInstallProgress | null;
   onRefresh: () => void;
-  onToggleScript: (fileName: string, enable: boolean) => void;
-  onOpenMoonloaderFolder: () => void;
+  onInstallMod: (mod: ArizonaModItem) => void;
+  onUninstallMod: (mod: ArizonaModItem) => void;
 }
 
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} Б`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} КБ`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} МБ`;
+type ModFilter = "all" | "top" | "installed";
+
+function formatDownloads(n: number): string {
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}K`;
+  return String(n);
 }
 
 export function ModsView({
-  overview,
+  mods,
   loading,
+  busyModId,
+  progress,
   onRefresh,
-  onToggleScript,
-  onOpenMoonloaderFolder,
+  onInstallMod,
+  onUninstallMod,
 }: ModsViewProps) {
-  const scripts = overview?.scripts ?? [];
-  const activeCount = scripts.filter((s) => s.enabled).length;
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<ModFilter>("all");
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return mods.filter((m) => {
+      if (filter === "top" && !m.isTopOfMonth) return false;
+      if (filter === "installed" && !m.installed) return false;
+      if (!q) return true;
+      return (
+        m.title.toLowerCase().includes(q) ||
+        m.author.toLowerCase().includes(q) ||
+        m.shortDescription.toLowerCase().includes(q)
+      );
+    });
+  }, [mods, query, filter]);
 
   return (
     <section className="panel-surface">
       <div className="panel-header">
         <div>
-          <h2 className="panel-title">Скрипты MoonLoader</h2>
-          <p className="panel-subtitle tabular">
-            {overview?.moonloaderFound
-              ? `Активно ${activeCount} из ${scripts.length} · ${overview.moonloaderPath}`
-              : "Папка moonloader не найдена — проверьте путь к игре в Настройках"}
+          <h2 className="panel-title">Моды Arizona RP</h2>
+          <p className="panel-subtitle">
+            Официальный каталог модов лаунчера Arizona RP с установкой в папку игры
           </p>
         </div>
 
         <div className="filter-group">
-          {overview?.moonloaderFound && (
-            <button type="button" className="btn-ghost" onClick={onOpenMoonloaderFolder}>
-              <FolderOpen size={13} />
-              <span>Открыть папку</span>
-            </button>
-          )}
+          <button
+            type="button"
+            className={`btn-ghost ${filter === "all" ? "active" : ""}`}
+            onClick={() => setFilter("all")}
+          >
+            Все
+          </button>
+          <button
+            type="button"
+            className={`btn-ghost ${filter === "top" ? "active" : ""}`}
+            onClick={() => setFilter("top")}
+          >
+            Топ месяца
+          </button>
+          <button
+            type="button"
+            className={`btn-ghost ${filter === "installed" ? "active" : ""}`}
+            onClick={() => setFilter("installed")}
+          >
+            Установленные
+          </button>
           <button type="button" className="btn-ghost" onClick={onRefresh} disabled={loading}>
             <RefreshCw size={13} />
-            <span>Обновить</span>
+            <span>{loading ? "Загрузка..." : "Обновить"}</span>
           </button>
         </div>
       </div>
 
+      <div className="toolbar-row">
+        <div className="search-wrap">
+          <Search size={14} style={{ color: "var(--text-muted)", flexShrink: 0 }} />
+          <input
+            type="text"
+            className="search-input"
+            placeholder="Поиск мода по названию или автору..."
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
+      </div>
+
       <div className="scroll-body">
-        {!overview?.moonloaderFound ? (
+        {loading && mods.length === 0 ? (
           <div className="empty-state">
-            <Package size={28} style={{ color: "var(--text-muted)" }} />
+            <Loader2 size={24} className="spin" style={{ color: "var(--accent)" }} />
+            <span>Загружаем каталог модов Arizona RP...</span>
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="empty-state">
+            <Package size={26} style={{ color: "var(--text-muted)" }} />
             <span>
-              Папка <code className="mono">moonloader</code> не обнаружена в текущей папке игры.
+              {filter === "installed"
+                ? "Установленных модов из каталога пока нет."
+                : "Моды по заданному фильтру не найдены."}
             </span>
           </div>
-        ) : scripts.length === 0 ? (
-          <div className="empty-state">
-            <Package size={28} style={{ color: "var(--text-muted)" }} />
-            <span>В папке moonloader пока нет .lua или .luac скриптов.</span>
-          </div>
         ) : (
-          <div className="mods-list">
-            {scripts.map((script) => (
-              <div key={script.fileName} className={`mod-row ${script.enabled ? "" : "disabled"}`}>
-                <div className="mod-meta">
-                  <span className="ext-pill">{script.compiled ? "LUAC" : "LUA"}</span>
-                  <div style={{ minWidth: 0 }}>
-                    <div
-                      style={{
-                        fontSize: 13.5,
-                        fontWeight: 600,
-                        whiteSpace: "nowrap",
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                      }}
-                    >
-                      {script.displayName}
+          <div className="mods-grid">
+            {filtered.map((mod) => {
+              const isBusy = busyModId === mod.id;
+              const modProg = isBusy && progress?.modId === mod.id ? progress : null;
+              const pct =
+                modProg && modProg.filesTotal > 0
+                  ? Math.round((modProg.filesDone / modProg.filesTotal) * 100)
+                  : 0;
+
+              return (
+                <article key={mod.id} className={`mod-card ${mod.installed ? "installed" : ""}`}>
+                  <div className="mod-card-head">
+                    <div className="mod-thumb">
+                      {mod.imageUrl ? (
+                        <img
+                          src={mod.imageUrl}
+                          alt=""
+                          loading="lazy"
+                          onError={(e) => {
+                            e.currentTarget.style.display = "none";
+                          }}
+                        />
+                      ) : (
+                        <Package size={18} style={{ color: "var(--text-muted)" }} />
+                      )}
                     </div>
-                    <div className="mono" style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                      {script.fileName} · {formatSize(script.sizeBytes)}
+
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div className="mod-title-row">
+                        <span className="mod-title">{mod.title}</span>
+                        {mod.version && <span className="ext-pill">v{mod.version}</span>}
+                      </div>
+                      <div className="mod-author tabular">
+                        {mod.author} · ↓ {formatDownloads(mod.totalDownloads)}
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                  <span style={{ fontSize: 11.5, color: "var(--text-secondary)" }}>
-                    {script.enabled ? "Включён" : "Отключён"}
-                  </span>
-                  <button
-                    type="button"
-                    className={`switch-btn ${script.enabled ? "on" : ""}`}
-                    aria-label={`Переключить ${script.displayName}`}
-                    onClick={() => onToggleScript(script.fileName, !script.enabled)}
-                  >
-                    <span className="switch-knob" />
-                  </button>
-                </div>
-              </div>
-            ))}
+                  <p className="mod-desc">{mod.shortDescription || mod.description}</p>
+
+                  {isBusy && modProg && (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                      <div className="bar-track">
+                        <div className="bar-fill" style={{ width: `${pct}%` }} />
+                      </div>
+                      <span
+                        className="tabular"
+                        style={{ fontSize: 11, color: "var(--text-muted)" }}
+                      >
+                        Загрузка файлов: {modProg.filesDone} / {modProg.filesTotal}
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="mod-card-foot">
+                    <span className="mod-status-label">
+                      {mod.installed ? (
+                        <>
+                          <Check size={13} style={{ color: "var(--ok)" }} /> Установлен
+                        </>
+                      ) : mod.isTopOfMonth ? (
+                        "Топ месяца"
+                      ) : (
+                        "Официальный каталог"
+                      )}
+                    </span>
+
+                    {mod.installed ? (
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        disabled={busyModId !== null}
+                        onClick={() => onUninstallMod(mod)}
+                      >
+                        {isBusy ? <Loader2 size={13} className="spin" /> : <Trash2 size={13} />}
+                        <span>Удалить</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn-accent-sm"
+                        disabled={busyModId !== null}
+                        onClick={() => onInstallMod(mod)}
+                      >
+                        {isBusy ? <Loader2 size={13} className="spin" /> : <Download size={13} />}
+                        <span>Установить</span>
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
           </div>
         )}
       </div>

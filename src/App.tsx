@@ -2,20 +2,20 @@ import { AlertCircle, CheckCircle2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   checkGameDir,
+  fetchArizonaMods,
   fetchServers,
   getConfig,
   getConfigDir,
   importOfficialSettings,
+  installArizonaMod,
   isGtaRunning,
-  listMoonloaderScripts,
+  isTauriRuntime,
+  onModProgress,
   openFolder,
   pickGameDirectory,
-  pickWallpaperFile,
   saveConfig,
-  setCustomWallpaper,
   startGame,
-  toAssetUrl,
-  toggleMoonloaderScript,
+  uninstallArizonaMod,
 } from "./api";
 import { LaunchView } from "./components/LaunchView";
 import { ModsView } from "./components/ModsView";
@@ -24,18 +24,21 @@ import { SettingsView } from "./components/SettingsView";
 import { SnowOverlay } from "./components/SnowOverlay";
 import { TitleBar } from "./components/TitleBar";
 import type {
+  ArizonaModItem,
   GameCheckStatus,
   LauncherConfig,
-  MoonScriptsOverview,
+  ModInstallProgress,
+  SavedLogin,
   ServerInfo,
   TabId,
 } from "./types";
-import { resolveWallpaperUrl } from "./wallpapers";
 
 interface ToastState {
   message: string;
   isError: boolean;
 }
+
+const DEFAULT_BACKGROUND_URL = "/wallpapers/mountain-dusk.webp";
 
 function padNum(n: number): string {
   return n < 10 ? `0${n}` : String(n);
@@ -47,13 +50,20 @@ export function App() {
   const [servers, setServers] = useState<ServerInfo[]>([]);
   const [serversLoading, setServersLoading] = useState(false);
   const [gameCheck, setGameCheck] = useState<GameCheckStatus | null>(null);
-  const [modsOverview, setModsOverview] = useState<MoonScriptsOverview | null>(null);
+  const [mods, setMods] = useState<ArizonaModItem[]>([]);
   const [modsLoading, setModsLoading] = useState(false);
+  const [busyModId, setBusyModId] = useState<number | null>(null);
+  const [modProgress, setModProgress] = useState<ModInstallProgress | null>(null);
   const [gtaRunning, setGtaRunning] = useState(false);
   const [launching, setLaunching] = useState(false);
-  const [showWallpaperMenu, setShowWallpaperMenu] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimer = useRef<number | null>(null);
+
+  const previewBgOverride = useMemo(() => {
+    if (isTauriRuntime() || typeof window === "undefined") return null;
+    const val = new URLSearchParams(window.location.search).get("previewBg");
+    return val ? val : null;
+  }, []);
 
   const showToast = useCallback((message: string, isError = false) => {
     setToast({ message, isError });
@@ -82,17 +92,29 @@ export function App() {
     [showToast],
   );
 
-  const refreshGameAndMods = useCallback(async (gamePath?: string) => {
-    setModsLoading(true);
+  const refreshMods = useCallback(
+    async (silent = false) => {
+      setModsLoading(true);
+      try {
+        const list = await fetchArizonaMods();
+        setMods(list);
+      } catch (err) {
+        if (!silent) {
+          showToast(String(err), true);
+        }
+      } finally {
+        setModsLoading(false);
+      }
+    },
+    [showToast],
+  );
+
+  const refreshGameCheck = useCallback(async (gamePath?: string) => {
     try {
-      const [status, mods] = await Promise.all([
-        checkGameDir(gamePath),
-        listMoonloaderScripts(gamePath),
-      ]);
+      const status = await checkGameDir(gamePath);
       setGameCheck(status);
-      setModsOverview(mods);
-    } finally {
-      setModsLoading(false);
+    } catch {
+      // ignore transient errors
     }
   }, []);
 
@@ -102,7 +124,6 @@ export function App() {
       try {
         const loaded = await getConfig();
         if (!mounted) return;
-        // Support query params for headless visual QA preview (?tab=servers&winter=1)
         const qs = new URLSearchParams(window.location.search);
         const qTab = qs.get("tab") as TabId | null;
         if (qTab && ["launch", "servers", "mods", "settings"].includes(qTab)) {
@@ -112,7 +133,11 @@ export function App() {
           loaded.appearance.winterMode = true;
         }
         setConfig(loaded);
-        await Promise.all([refreshServers(true), refreshGameAndMods(loaded.gamePath)]);
+        await Promise.all([
+          refreshServers(true),
+          refreshGameCheck(loaded.gamePath),
+          refreshMods(true),
+        ]);
       } catch (err) {
         showToast(`Ошибка загрузки конфига: ${String(err)}`, true);
       }
@@ -121,9 +146,20 @@ export function App() {
     return () => {
       mounted = false;
     };
-  }, [refreshServers, refreshGameAndMods, showToast]);
+  }, [refreshServers, refreshGameCheck, refreshMods, showToast]);
 
-  // Periodic server online refresh (every 45s) & GTA process watcher (every 3s)
+  useEffect(() => {
+    let unlisten: (() => void) | null = null;
+    void onModProgress((prog) => {
+      setModProgress(prog);
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => {
+      if (unlisten) unlisten();
+    };
+  }, []);
+
   useEffect(() => {
     const srvTimer = window.setInterval(() => {
       void refreshServers(true);
@@ -139,22 +175,6 @@ export function App() {
     };
   }, [refreshServers]);
 
-  useEffect(() => {
-    if (!showWallpaperMenu) return;
-    const handleOutside = (e: MouseEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        target.closest(".wp-popover") === null &&
-        target.closest(".titlebar-actions") === null
-      ) {
-        setShowWallpaperMenu(false);
-      }
-    };
-    window.addEventListener("mousedown", handleOutside);
-    return () => window.removeEventListener("mousedown", handleOutside);
-  }, [showWallpaperMenu]);
-
   const persistConfig = useCallback(
     async (next: LauncherConfig, recheckPath = false) => {
       setConfig(next);
@@ -162,13 +182,13 @@ export function App() {
         const saved = await saveConfig(next);
         setConfig(saved);
         if (recheckPath) {
-          await refreshGameAndMods(saved.gamePath);
+          await refreshGameCheck(saved.gamePath);
         }
       } catch (err) {
         showToast(`Не удалось сохранить настройки: ${String(err)}`, true);
       }
     },
-    [refreshGameAndMods, showToast],
+    [refreshGameCheck, showToast],
   );
 
   const selectedServer = useMemo(() => {
@@ -176,19 +196,19 @@ export function App() {
     return servers.find((s) => s.number === config.selectedServer) ?? servers[0] ?? null;
   }, [config, servers]);
 
+  // Show ONLY actually starred favorite servers (none if user hasn't starred any)
   const favoriteServerObjects = useMemo(() => {
-    if (!config) return [];
-    const mapped = config.favoriteServers
+    if (!config || config.favoriteServers.length === 0) return [];
+    return config.favoriteServers
       .map((num) => servers.find((s) => s.number === num))
-      .filter((s): s is ServerInfo => Boolean(s));
-    if (mapped.length > 0) return mapped.slice(0, 5);
-    return servers.slice(0, 4);
+      .filter((s): s is ServerInfo => Boolean(s))
+      .slice(0, 5);
   }, [config, servers]);
 
   const handleLaunch = useCallback(async () => {
     if (!config) return;
     if (!selectedServer) {
-      showToast("Список серверов ещё не загружен — нажмите «Обновить онлайн»", true);
+      showToast("Список серверов ещё не загружен — обновите список на вкладке «Серверы»", true);
       return;
     }
     setLaunching(true);
@@ -212,18 +232,56 @@ export function App() {
     }
   }, [config, selectedServer, showToast]);
 
-  const handleUploadWallpaper = useCallback(async () => {
-    try {
-      const chosen = await pickWallpaperFile();
-      if (!chosen) return;
-      const updated = await setCustomWallpaper(chosen);
-      setConfig(updated);
-      setShowWallpaperMenu(false);
-      showToast("Пользовательский фон применён");
-    } catch (err) {
-      showToast(String(err), true);
+  const handleAddSavedLogin = useCallback(() => {
+    if (!config) return;
+    const nick = config.nickname.trim();
+    if (nick.length < 3) {
+      showToast("Введите никнейм (минимум 3 символа), чтобы добавить в избранные", true);
+      return;
     }
-  }, [showToast]);
+    const exists = config.savedLogins.some(
+      (item) =>
+        item.serverNumber === config.selectedServer &&
+        item.nickname.toLowerCase() === nick.toLowerCase(),
+    );
+    if (exists) {
+      showToast("Эта пара «ник + сервер» уже есть в избранных");
+      return;
+    }
+    const entry: SavedLogin = {
+      id: `login-${Date.now()}`,
+      nickname: nick,
+      serverNumber: config.selectedServer,
+    };
+    void persistConfig({
+      ...config,
+      savedLogins: [...config.savedLogins, entry],
+    });
+    showToast(`Сохранено в избранные: ${nick}`);
+  }, [config, persistConfig, showToast]);
+
+  const handleApplySavedLogin = useCallback(
+    (entry: SavedLogin) => {
+      if (!config) return;
+      void persistConfig({
+        ...config,
+        nickname: entry.nickname,
+        selectedServer: entry.serverNumber,
+      });
+    },
+    [config, persistConfig],
+  );
+
+  const handleRemoveSavedLogin = useCallback(
+    (id: string) => {
+      if (!config) return;
+      void persistConfig({
+        ...config,
+        savedLogins: config.savedLogins.filter((item) => item.id !== id),
+      });
+    },
+    [config, persistConfig],
+  );
 
   const handlePickGameDir = useCallback(async () => {
     if (!config) return;
@@ -242,66 +300,97 @@ export function App() {
       }
       const fresh = await getConfig();
       setConfig(fresh);
-      await refreshGameAndMods(fresh.gamePath);
+      await refreshGameCheck(fresh.gamePath);
       showToast("Настройки импортированы из официального лаунчера");
     } catch (err) {
       showToast(`Ошибка импорта: ${String(err)}`, true);
     }
-  }, [refreshGameAndMods, showToast]);
+  }, [refreshGameCheck, showToast]);
 
-  const handleToggleScript = useCallback(
-    async (fileName: string, enable: boolean) => {
+  const handleInstallMod = useCallback(
+    async (mod: ArizonaModItem) => {
+      setBusyModId(mod.id);
+      setModProgress(null);
       try {
-        const updated = await toggleMoonloaderScript(fileName, enable);
-        setModsOverview(updated);
-        if (config) {
-          const check = await checkGameDir(config.gamePath);
-          setGameCheck(check);
+        const res = await installArizonaMod({
+          modId: mod.id,
+          version: mod.version,
+          title: mod.title,
+        });
+        if (res.success) {
+          showToast(res.message);
+          setMods((prev) => prev.map((m) => (m.id === mod.id ? { ...m, installed: true } : m)));
+        } else {
+          showToast(res.message, true);
         }
       } catch (err) {
-        showToast(String(err), true);
+        showToast(`Ошибка установки: ${String(err)}`, true);
+      } finally {
+        setBusyModId(null);
+        setModProgress(null);
       }
     },
-    [config, showToast],
+    [showToast],
+  );
+
+  const handleUninstallMod = useCallback(
+    async (mod: ArizonaModItem) => {
+      setBusyModId(mod.id);
+      try {
+        const res = await uninstallArizonaMod({
+          modId: mod.id,
+          version: mod.version,
+          title: mod.title,
+        });
+        if (res.success) {
+          showToast(res.message);
+          setMods((prev) => prev.map((m) => (m.id === mod.id ? { ...m, installed: false } : m)));
+        } else {
+          showToast(res.message, true);
+        }
+      } catch (err) {
+        showToast(`Ошибка удаления: ${String(err)}`, true);
+      } finally {
+        setBusyModId(null);
+      }
+    },
+    [showToast],
   );
 
   if (!config) {
     return <div className="app-shell" />;
   }
 
-  const customAssetUrl = toAssetUrl(config.appearance.customWallpaperPath);
-  const bgUrl = resolveWallpaperUrl(
-    config.appearance.wallpaperId,
-    customAssetUrl,
-    config.appearance.winterMode,
-    config.appearance.winterWallpaperMode,
-  );
+  const bgUrl = previewBgOverride ?? DEFAULT_BACKGROUND_URL;
+  const winter = config.appearance.winterMode;
 
   const bottomSubbar = (
-    <div className="subbar">
-      <div className="fav-chips">
-        {favoriteServerObjects.map((srv) => {
-          const active = srv.number === config.selectedServer;
-          return (
-            <button
-              key={srv.number}
-              type="button"
-              className={`fav-chip tabular ${active ? "active" : ""}`}
-              onClick={() => {
-                void persistConfig({ ...config, selectedServer: srv.number });
-                if (tab !== "launch") setTab("launch");
-              }}
-            >
-              <span>
-                {padNum(srv.number)} · {srv.name}
-              </span>
-              <span className="fav-chip-online">{srv.online}</span>
-            </button>
-          );
-        })}
-      </div>
+    <div className={`subbar ${favoriteServerObjects.length === 0 ? "nav-only" : ""}`}>
+      {favoriteServerObjects.length > 0 && (
+        <div className="fav-chips">
+          {favoriteServerObjects.map((srv) => {
+            const active = srv.number === config.selectedServer;
+            return (
+              <button
+                key={srv.number}
+                type="button"
+                className={`fav-chip tabular ${active ? "active" : ""}`}
+                onClick={() => {
+                  void persistConfig({ ...config, selectedServer: srv.number });
+                  if (tab !== "launch") setTab("launch");
+                }}
+              >
+                <span>
+                  {srv.isViceCity ? "VC" : padNum(srv.number)} · {srv.name}
+                </span>
+                <span className="fav-chip-online">{srv.online}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
-      <nav className="seg-nav" aria-label="Разделы лаунчера">
+      <nav className={`seg-nav ${winter ? "frosted" : ""}`} aria-label="Разделы лаунчера">
         {(
           [
             { id: "launch", label: "Запуск" },
@@ -326,49 +415,24 @@ export function App() {
   return (
     <div
       className={`app-shell ${tab !== "launch" ? "panel-open" : ""}`}
-      data-winter={config.appearance.winterMode ? "true" : "false"}
+      data-winter={winter ? "true" : "false"}
     >
       <div className="bg-photo" style={{ backgroundImage: `url('${bgUrl}')` }} />
       <div className="bg-scrim" />
-      <SnowOverlay
-        active={config.appearance.winterMode}
-        snowEnabled={config.appearance.snowEffect}
-      />
+      <SnowOverlay active={winter} />
 
       <div className="foreground">
         <TitleBar
-          winterMode={config.appearance.winterMode}
-          wallpaperId={config.appearance.wallpaperId}
-          showWallpaperMenu={showWallpaperMenu}
-          onToggleWallpaperMenu={() => setShowWallpaperMenu((v) => !v)}
+          winterMode={winter}
+          showWinterToggle={tab === "launch"}
           onToggleWinterMode={() =>
             void persistConfig({
               ...config,
               appearance: {
-                ...config.appearance,
-                winterMode: !config.appearance.winterMode,
+                winterMode: !winter,
               },
             })
           }
-          onSelectWallpaper={(id) => {
-            setShowWallpaperMenu(false);
-            void persistConfig({
-              ...config,
-              appearance: {
-                ...config.appearance,
-                wallpaperId: id,
-                winterMode:
-                  id === "winter-highway" || id === "winter-city"
-                    ? true
-                    : config.appearance.winterMode,
-                winterWallpaperMode:
-                  id === "winter-highway" || id === "winter-city"
-                    ? id
-                    : config.appearance.winterWallpaperMode,
-              },
-            });
-          }}
-          onUploadWallpaper={() => void handleUploadWallpaper()}
         />
 
         {toast && (
@@ -382,15 +446,17 @@ export function App() {
           {tab === "launch" ? (
             <LaunchView
               config={config}
+              servers={servers}
               selectedServer={selectedServer}
-              gameCheck={gameCheck}
               gtaRunning={gtaRunning}
               launching={launching}
               subbar={bottomSubbar}
               onNicknameChange={(nick) => setConfig({ ...config, nickname: nick })}
               onNicknameCommit={() => void persistConfig(config)}
               onOpenServersTab={() => setTab("servers")}
-              onOpenSettingsTab={() => setTab("settings")}
+              onAddSavedLogin={handleAddSavedLogin}
+              onApplySavedLogin={handleApplySavedLogin}
+              onRemoveSavedLogin={handleRemoveSavedLogin}
               onLaunch={() => void handleLaunch()}
             />
           ) : (
@@ -416,17 +482,13 @@ export function App() {
                 />
               ) : tab === "mods" ? (
                 <ModsView
-                  overview={modsOverview}
+                  mods={mods}
                   loading={modsLoading}
-                  onRefresh={() => void refreshGameAndMods(config.gamePath)}
-                  onToggleScript={(name, enable) => void handleToggleScript(name, enable)}
-                  onOpenMoonloaderFolder={() => {
-                    if (modsOverview?.moonloaderPath) {
-                      void openFolder(modsOverview.moonloaderPath).catch((err) =>
-                        showToast(String(err), true),
-                      );
-                    }
-                  }}
+                  busyModId={busyModId}
+                  progress={modProgress}
+                  onRefresh={() => void refreshMods(false)}
+                  onInstallMod={(mod) => void handleInstallMod(mod)}
+                  onUninstallMod={(mod) => void handleUninstallMod(mod)}
                 />
               ) : (
                 <SettingsView
@@ -438,7 +500,7 @@ export function App() {
                   onPickGameDir={() => void handlePickGameDir()}
                   onImportOfficial={() => void handleImportOfficial()}
                   onRecheckGame={() => {
-                    void refreshGameAndMods(config.gamePath).then(() =>
+                    void refreshGameCheck(config.gamePath).then(() =>
                       showToast("Проверка папки игры завершена"),
                     );
                   }}
@@ -452,7 +514,6 @@ export function App() {
                       .then((dir) => openFolder(dir))
                       .catch((err) => showToast(String(err), true));
                   }}
-                  onUploadWallpaper={() => void handleUploadWallpaper()}
                 />
               )}
               {bottomSubbar}

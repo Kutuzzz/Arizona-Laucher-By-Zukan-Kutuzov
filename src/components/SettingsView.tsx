@@ -1,7 +1,5 @@
-import { Check, Download, FolderOpen, Plus, RefreshCw, Trash2, Upload } from "lucide-react";
-import { useState } from "react";
-import type { GameCheckStatus, LauncherConfig, LaunchParams, PlayerProfile } from "../types";
-import { WALLPAPER_PRESETS } from "../wallpapers";
+import { Check, Download, FolderOpen, RefreshCw } from "lucide-react";
+import type { GameCheckStatus, LauncherConfig, LaunchParams } from "../types";
 
 interface SettingsViewProps {
   config: LauncherConfig;
@@ -12,7 +10,6 @@ interface SettingsViewProps {
   onRecheckGame: () => void;
   onOpenGameFolder: () => void;
   onOpenConfigFolder: () => void;
-  onUploadWallpaper: () => void;
 }
 
 const MEMORY_OPTIONS = [1024, 2048, 3072, 4096];
@@ -39,11 +36,7 @@ export function SettingsView({
   onRecheckGame,
   onOpenGameFolder,
   onOpenConfigFolder,
-  onUploadWallpaper,
 }: SettingsViewProps) {
-  const [newProfileLabel, setNewProfileLabel] = useState("");
-  const [newProfileNick, setNewProfileNick] = useState("");
-
   function updateLaunchParam<K extends keyof LaunchParams>(key: K, value: LaunchParams[K]) {
     const nextParams: LaunchParams = { ...config.launchParams, [key]: value };
     if (key === "windowMode" && value === true) {
@@ -53,52 +46,6 @@ export function SettingsView({
       nextParams.windowMode = false;
     }
     onUpdateConfig({ ...config, launchParams: nextParams });
-  }
-
-  function addProfile() {
-    const label = newProfileLabel.trim() || `Профиль ${config.profiles.length + 1}`;
-    const nick = newProfileNick.trim();
-    if (!nick) return;
-    const id = `profile-${Date.now()}`;
-    const created: PlayerProfile = {
-      id,
-      label,
-      nickname: nick,
-      serverNumber: config.selectedServer,
-    };
-    onUpdateConfig({
-      ...config,
-      profiles: [...config.profiles, created],
-      activeProfileId: id,
-      nickname: nick,
-    });
-    setNewProfileLabel("");
-    setNewProfileNick("");
-  }
-
-  function selectProfile(profile: PlayerProfile) {
-    onUpdateConfig({
-      ...config,
-      activeProfileId: profile.id,
-      nickname: profile.nickname || config.nickname,
-      selectedServer: profile.serverNumber || config.selectedServer,
-    });
-  }
-
-  function removeProfile(id: string) {
-    if (config.profiles.length <= 1) return;
-    const remaining = config.profiles.filter((p) => p.id !== id);
-    const nextActive =
-      config.activeProfileId === id
-        ? remaining[0]
-        : (remaining.find((p) => p.id === config.activeProfileId) ?? remaining[0]);
-    onUpdateConfig({
-      ...config,
-      profiles: remaining,
-      activeProfileId: nextActive.id,
-      nickname: nextActive.nickname || config.nickname,
-      selectedServer: nextActive.serverNumber || config.selectedServer,
-    });
   }
 
   return (
@@ -124,9 +71,8 @@ export function SettingsView({
       </div>
 
       <div className="scroll-body">
-        <div className="settings-grid">
-          {/* Game directory & integrity */}
-          <div className="settings-section full-span">
+        <div className="settings-stack">
+          <div className="settings-section">
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
               <span className="section-heading">Папка с игрой Arizona RP</span>
               <span
@@ -172,7 +118,6 @@ export function SettingsView({
             </div>
           </div>
 
-          {/* Launch Flags & RAM */}
           <div className="settings-section">
             <span className="section-heading">Параметры запуска gta_sa.exe</span>
 
@@ -209,214 +154,6 @@ export function SettingsView({
                   </div>
                 );
               })}
-            </div>
-          </div>
-
-          {/* Profiles & Tray Behavior */}
-          <div className="settings-section">
-            <span className="section-heading">Профили и поведение окна</span>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              {config.profiles.map((p) => {
-                const active = p.id === config.activeProfileId;
-                return (
-                  <div
-                    key={p.id}
-                    className="toggle-row"
-                    style={{
-                      borderColor: active ? "var(--accent-border)" : undefined,
-                      background: active ? "var(--accent-soft)" : undefined,
-                    }}
-                  >
-                    <button
-                      type="button"
-                      style={{
-                        border: "none",
-                        background: "transparent",
-                        textAlign: "left",
-                        cursor: "pointer",
-                        flex: 1,
-                      }}
-                      onClick={() => selectProfile(p)}
-                    >
-                      <div style={{ fontWeight: 600, fontSize: 12.5 }}>{p.label}</div>
-                      <div style={{ fontSize: 11.5, color: "var(--text-secondary)" }}>
-                        {p.nickname || "Ник не задан"} · Сервер #{p.serverNumber}
-                      </div>
-                    </button>
-                    {config.profiles.length > 1 && (
-                      <button
-                        type="button"
-                        className="star-btn"
-                        title="Удалить профиль"
-                        onClick={() => removeProfile(p.id)}
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 6 }}>
-              <div className="dock-input-wrap" style={{ height: 34 }}>
-                <input
-                  type="text"
-                  className="dock-input"
-                  style={{ fontSize: 12 }}
-                  placeholder="Название (Твинк)"
-                  value={newProfileLabel}
-                  onChange={(e) => setNewProfileLabel(e.target.value)}
-                />
-              </div>
-              <div className="dock-input-wrap" style={{ height: 34 }}>
-                <input
-                  type="text"
-                  className="dock-input"
-                  style={{ fontSize: 12 }}
-                  placeholder="Никнейм"
-                  value={newProfileNick}
-                  onChange={(e) => setNewProfileNick(e.target.value)}
-                />
-              </div>
-              <button type="button" className="btn-ghost" onClick={addProfile}>
-                <Plus size={14} />
-              </button>
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 7, marginTop: 4 }}>
-              <div className="toggle-row">
-                <span>Сворачивать в трей при запуске игры</span>
-                <button
-                  type="button"
-                  className={`switch-btn ${config.behavior.minimizeToTrayOnLaunch ? "on" : ""}`}
-                  onClick={() =>
-                    onUpdateConfig({
-                      ...config,
-                      behavior: {
-                        ...config.behavior,
-                        minimizeToTrayOnLaunch: !config.behavior.minimizeToTrayOnLaunch,
-                      },
-                    })
-                  }
-                >
-                  <span className="switch-knob" />
-                </button>
-              </div>
-              <div className="toggle-row">
-                <span>Сворачивать в трей вместо закрытия</span>
-                <button
-                  type="button"
-                  className={`switch-btn ${config.behavior.closeToTray ? "on" : ""}`}
-                  onClick={() =>
-                    onUpdateConfig({
-                      ...config,
-                      behavior: {
-                        ...config.behavior,
-                        closeToTray: !config.behavior.closeToTray,
-                      },
-                    })
-                  }
-                >
-                  <span className="switch-knob" />
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Appearance & Winter Mode */}
-          <div className="settings-section full-span">
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-              <span className="section-heading">Оформление, фон и зимняя тема</span>
-              <button type="button" className="btn-ghost" onClick={onUploadWallpaper}>
-                <Upload size={13} />
-                <span>Загрузить свою картинку</span>
-              </button>
-            </div>
-
-            <div className="wallpaper-grid">
-              {WALLPAPER_PRESETS.map((wp) => (
-                <button
-                  key={wp.id}
-                  type="button"
-                  className={`wp-card ${config.appearance.wallpaperId === wp.id ? "selected" : ""}`}
-                  style={{ backgroundImage: `url('${wp.url}')` }}
-                  onClick={() =>
-                    onUpdateConfig({
-                      ...config,
-                      appearance: { ...config.appearance, wallpaperId: wp.id },
-                    })
-                  }
-                >
-                  <span>{wp.label}</span>
-                </button>
-              ))}
-            </div>
-
-            <div className="toggle-grid" style={{ marginTop: 2 }}>
-              <div className="toggle-row">
-                <span>Зимняя тема (переключаемая)</span>
-                <button
-                  type="button"
-                  className={`switch-btn ${config.appearance.winterMode ? "on" : ""}`}
-                  onClick={() =>
-                    onUpdateConfig({
-                      ...config,
-                      appearance: {
-                        ...config.appearance,
-                        winterMode: !config.appearance.winterMode,
-                      },
-                    })
-                  }
-                >
-                  <span className="switch-knob" />
-                </button>
-              </div>
-
-              <div className="toggle-row">
-                <span>Лёгкий снег в зимней теме</span>
-                <button
-                  type="button"
-                  className={`switch-btn ${config.appearance.snowEffect ? "on" : ""}`}
-                  onClick={() =>
-                    onUpdateConfig({
-                      ...config,
-                      appearance: {
-                        ...config.appearance,
-                        snowEffect: !config.appearance.snowEffect,
-                      },
-                    })
-                  }
-                >
-                  <span className="switch-knob" />
-                </button>
-              </div>
-            </div>
-
-            <div>
-              <div className="dock-field-label">Фон при включении зимней темы</div>
-              <div className="filter-group" style={{ marginTop: 4 }}>
-                {[
-                  { id: "winter-highway", label: "Зимняя горная дорога" },
-                  { id: "winter-city", label: "Зимний ночной город" },
-                  { id: "keep-current", label: "Оставить текущий фон" },
-                ].map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    className={`btn-ghost ${config.appearance.winterWallpaperMode === opt.id ? "active" : ""}`}
-                    onClick={() =>
-                      onUpdateConfig({
-                        ...config,
-                        appearance: { ...config.appearance, winterWallpaperMode: opt.id },
-                      })
-                    }
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
             </div>
           </div>
         </div>

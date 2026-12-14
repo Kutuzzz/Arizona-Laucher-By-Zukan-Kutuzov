@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -7,11 +8,23 @@ pub const APP_DATA_DIR_NAME: &str = "Arizona Launcher by Kutuzov";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-pub struct PlayerProfile {
+pub struct SavedLogin {
     pub id: String,
-    pub label: String,
     pub nickname: String,
     pub server_number: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct InstalledModRecord {
+    #[serde(default)]
+    pub version: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub files: Vec<String>,
+    #[serde(default)]
+    pub replaced: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -77,57 +90,11 @@ impl Default for LaunchParams {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct AppearanceConfig {
-    #[serde(default = "default_wallpaper_id")]
-    pub wallpaper_id: String,
-    #[serde(default)]
-    pub custom_wallpaper_path: Option<String>,
     #[serde(default)]
     pub winter_mode: bool,
-    #[serde(default = "default_winter_wallpaper_mode")]
-    pub winter_wallpaper_mode: String,
-    #[serde(default = "default_true")]
-    pub snow_effect: bool,
-}
-
-fn default_wallpaper_id() -> String {
-    "mountain-dusk".to_string()
-}
-
-fn default_winter_wallpaper_mode() -> String {
-    "winter-highway".to_string()
-}
-
-impl Default for AppearanceConfig {
-    fn default() -> Self {
-        Self {
-            wallpaper_id: default_wallpaper_id(),
-            custom_wallpaper_path: None,
-            winter_mode: false,
-            winter_wallpaper_mode: default_winter_wallpaper_mode(),
-            snow_effect: true,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct BehaviorConfig {
-    #[serde(default = "default_true")]
-    pub minimize_to_tray_on_launch: bool,
-    #[serde(default)]
-    pub close_to_tray: bool,
-}
-
-impl Default for BehaviorConfig {
-    fn default() -> Self {
-        Self {
-            minimize_to_tray_on_launch: true,
-            close_to_tray: false,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -139,39 +106,20 @@ pub struct LauncherConfig {
     pub nickname: String,
     #[serde(default = "default_server")]
     pub selected_server: u32,
-    #[serde(default = "default_favorites")]
+    #[serde(default)]
     pub favorite_servers: Vec<u32>,
-    #[serde(default = "default_profiles")]
-    pub profiles: Vec<PlayerProfile>,
-    #[serde(default = "default_profile_id")]
-    pub active_profile_id: String,
+    #[serde(default)]
+    pub saved_logins: Vec<SavedLogin>,
+    #[serde(default)]
+    pub installed_mods: HashMap<String, InstalledModRecord>,
     #[serde(default)]
     pub launch_params: LaunchParams,
     #[serde(default)]
     pub appearance: AppearanceConfig,
-    #[serde(default)]
-    pub behavior: BehaviorConfig,
 }
 
 fn default_server() -> u32 {
     1
-}
-
-fn default_favorites() -> Vec<u32> {
-    vec![1, 2, 7, 101]
-}
-
-fn default_profile_id() -> String {
-    "default".to_string()
-}
-
-fn default_profiles() -> Vec<PlayerProfile> {
-    vec![PlayerProfile {
-        id: default_profile_id(),
-        label: "Основной".to_string(),
-        nickname: String::new(),
-        server_number: 1,
-    }]
 }
 
 impl Default for LauncherConfig {
@@ -180,12 +128,11 @@ impl Default for LauncherConfig {
             game_path: String::new(),
             nickname: String::new(),
             selected_server: default_server(),
-            favorite_servers: default_favorites(),
-            profiles: default_profiles(),
-            active_profile_id: default_profile_id(),
+            favorite_servers: Vec::new(),
+            saved_logins: Vec::new(),
+            installed_mods: HashMap::new(),
             launch_params: LaunchParams::default(),
             appearance: AppearanceConfig::default(),
-            behavior: BehaviorConfig::default(),
         }
     }
 }
@@ -219,7 +166,6 @@ impl AppState {
         let config_path = config_dir.join("config.json");
         let mut config = load_config_from_disk(&config_path).unwrap_or_default();
 
-        // First-launch convenience: auto-detect existing Arizona RP installation & nickname
         let mut dirty = false;
         if config.game_path.trim().is_empty() {
             if let Some(detected) = auto_detect_game_dir() {
@@ -231,12 +177,7 @@ impl AppState {
             if let Some(imported) = read_official_launcher_settings() {
                 if let Some(nick) = imported.nickname {
                     if !nick.trim().is_empty() {
-                        config.nickname = nick.clone();
-                        if let Some(first) = config.profiles.first_mut() {
-                            if first.nickname.is_empty() {
-                                first.nickname = nick;
-                            }
-                        }
+                        config.nickname = nick;
                         dirty = true;
                     }
                 }
@@ -247,11 +188,6 @@ impl AppState {
                     }
                 }
             }
-        }
-        if config.profiles.is_empty() {
-            config.profiles = default_profiles();
-            config.active_profile_id = default_profile_id();
-            dirty = true;
         }
         if dirty {
             let _ = save_config_atomic(&config_path, &config);
@@ -392,6 +328,44 @@ pub fn read_official_launcher_settings() -> Option<OfficialImportResult> {
     parse_official_settings_json(&raw)
 }
 
+/// Reads mod IDs already installed via the official Arizona RP launcher (best-effort).
+pub fn read_official_installed_mod_ids() -> Vec<i64> {
+    let Some(path) = dirs::config_dir().map(|d| d.join("arizona-launcher").join("settings.json"))
+    else {
+        return Vec::new();
+    };
+    let Ok(raw) = fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let Ok(root) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return Vec::new();
+    };
+
+    let mut ids = Vec::new();
+    let arr = root
+        .get("mods")
+        .and_then(|m| m.get("arizona"))
+        .and_then(|v| v.as_array())
+        .or_else(|| {
+            root.get("installedMods")
+                .and_then(|m| m.get("arizona"))
+                .and_then(|v| v.as_array())
+        });
+
+    if let Some(items) = arr {
+        for item in items {
+            if let Some(id) = item
+                .get("id")
+                .and_then(|v| v.as_i64())
+                .or_else(|| item.get("modId").and_then(|v| v.as_i64()))
+            {
+                ids.push(id);
+            }
+        }
+    }
+    ids
+}
+
 #[tauri::command]
 pub fn get_config(state: tauri::State<'_, AppState>) -> Result<LauncherConfig, String> {
     let guard = state
@@ -408,15 +382,15 @@ pub fn save_config(
 ) -> Result<LauncherConfig, String> {
     config.game_path = normalize_game_dir(&config.game_path);
     config.launch_params.memory_mb = config.launch_params.memory_mb.clamp(512, 8192);
-    if config.profiles.is_empty() {
-        config.profiles = default_profiles();
-        config.active_profile_id = default_profile_id();
-    }
 
     let mut guard = state
         .config
         .lock()
         .map_err(|_| "Ошибка блокировки конфига".to_string())?;
+    // Preserve installed_mods updated by backend mod installer
+    if config.installed_mods.is_empty() && !guard.installed_mods.is_empty() {
+        config.installed_mods = guard.installed_mods.clone();
+    }
     save_config_atomic(&state.config_path, &config)?;
     *guard = config.clone();
     Ok(config)
@@ -453,10 +427,6 @@ pub fn import_official_settings(
     }
     if let Some(ref nick) = imported.nickname {
         guard.nickname = nick.clone();
-        let active_id = guard.active_profile_id.clone();
-        if let Some(active) = guard.profiles.iter_mut().find(|p| p.id == active_id) {
-            active.nickname = nick.clone();
-        }
     }
     if let Some(srv) = imported.selected_server {
         guard.selected_server = srv;
@@ -491,48 +461,6 @@ pub fn import_official_settings(
 }
 
 #[tauri::command]
-pub fn set_custom_wallpaper(
-    state: tauri::State<'_, AppState>,
-    source_path: String,
-) -> Result<LauncherConfig, String> {
-    let src = PathBuf::from(source_path.trim());
-    if !src.is_file() {
-        return Err("Выбранный файл изображения не найден".to_string());
-    }
-    let ext = src
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|s| s.to_ascii_lowercase())
-        .unwrap_or_default();
-    if !matches!(ext.as_str(), "jpg" | "jpeg" | "png" | "webp") {
-        return Err("Поддерживаются только изображения JPG, PNG или WEBP".to_string());
-    }
-
-    let wp_dir = state.config_dir.join("wallpapers");
-    fs::create_dir_all(&wp_dir).map_err(|e| format!("Не удалось создать папку обоев: {e}"))?;
-
-    // Clean old custom wallpaper variants before copying
-    for old_ext in ["jpg", "jpeg", "png", "webp"] {
-        let old_path = wp_dir.join(format!("custom.{old_ext}"));
-        if old_path.exists() {
-            let _ = fs::remove_file(old_path);
-        }
-    }
-
-    let dest = wp_dir.join(format!("custom.{ext}"));
-    fs::copy(&src, &dest).map_err(|e| format!("Не удалось скопировать изображение: {e}"))?;
-
-    let mut guard = state
-        .config
-        .lock()
-        .map_err(|_| "Ошибка блокировки конфига".to_string())?;
-    guard.appearance.wallpaper_id = "custom".to_string();
-    guard.appearance.custom_wallpaper_path = Some(dest.to_string_lossy().to_string());
-    save_config_atomic(&state.config_path, &guard)?;
-    Ok(guard.clone())
-}
-
-#[tauri::command]
 pub fn get_config_dir(state: tauri::State<'_, AppState>) -> String {
     state.config_dir.to_string_lossy().to_string()
 }
@@ -550,10 +478,12 @@ mod tests {
         let mut cfg = LauncherConfig {
             nickname: "Zukan_Kutuzov".to_string(),
             selected_server: 7,
-            appearance: AppearanceConfig {
-                winter_mode: true,
-                ..Default::default()
-            },
+            saved_logins: vec![SavedLogin {
+                id: "1".to_string(),
+                nickname: "Zukan_Kutuzov".to_string(),
+                server_number: 7,
+            }],
+            appearance: AppearanceConfig { winter_mode: true },
             ..Default::default()
         };
 

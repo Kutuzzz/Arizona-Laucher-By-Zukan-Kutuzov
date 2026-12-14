@@ -1,10 +1,8 @@
 use crate::config::{normalize_game_dir, save_config_atomic, AppState, LaunchParams};
-use crate::mods::scan_moonloader_dir;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use tauri::Manager;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -13,10 +11,7 @@ pub struct GameCheckStatus {
     pub game_dir: String,
     pub has_gta_exe: bool,
     pub has_arizona_asi: bool,
-    pub has_moonloader: bool,
     pub missing_critical: Vec<String>,
-    pub active_scripts_count: usize,
-    pub total_scripts_count: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -117,18 +112,13 @@ pub fn inspect_game_directory(game_path: &str) -> GameCheckStatus {
             game_dir: String::new(),
             has_gta_exe: false,
             has_arizona_asi: false,
-            has_moonloader: false,
             missing_critical: CRITICAL_FILES.iter().map(|s| (*s).to_string()).collect(),
-            active_scripts_count: 0,
-            total_scripts_count: 0,
         };
     }
 
     let dir = Path::new(&norm);
     let has_gta_exe = dir.join("gta_sa.exe").is_file();
     let has_arizona_asi = dir.join("arizona.asi").is_file();
-    let ml_dir = dir.join("moonloader");
-    let has_moonloader = ml_dir.is_dir();
 
     let missing_critical: Vec<String> = CRITICAL_FILES
         .iter()
@@ -140,22 +130,12 @@ pub fn inspect_game_directory(game_path: &str) -> GameCheckStatus {
         .map(|s| (*s).to_string())
         .collect();
 
-    let scripts = if has_moonloader {
-        scan_moonloader_dir(&ml_dir)
-    } else {
-        Vec::new()
-    };
-    let active_scripts_count = scripts.iter().filter(|s| s.enabled).count();
-
     GameCheckStatus {
         valid: has_gta_exe && missing_critical.is_empty(),
         game_dir: norm,
         has_gta_exe,
         has_arizona_asi,
-        has_moonloader,
         missing_critical,
-        active_scripts_count,
-        total_scripts_count: scripts.len(),
     }
 }
 
@@ -192,7 +172,6 @@ pub fn check_game_dir(
 
 #[tauri::command]
 pub async fn start_game(
-    app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     nickname: String,
     server_number: u32,
@@ -217,16 +196,12 @@ pub async fn start_game(
         });
     }
 
-    let (game_path, launch_params, minimize_to_tray) = {
+    let (game_path, launch_params) = {
         let guard = state
             .config
             .lock()
             .map_err(|_| "Ошибка блокировки конфига".to_string())?;
-        (
-            guard.game_path.clone(),
-            guard.launch_params.clone(),
-            guard.behavior.minimize_to_tray_on_launch,
-        )
+        (guard.game_path.clone(), guard.launch_params.clone())
     };
 
     let check = inspect_game_directory(&game_path);
@@ -278,7 +253,6 @@ pub async fn start_game(
 
     let pid = child.id();
 
-    // Brief 600ms startup probe to catch immediate crashes
     tokio::time::sleep(Duration::from_millis(600)).await;
     if let Ok(Some(status)) = child.try_wait() {
         if !status.success() {
@@ -293,7 +267,6 @@ pub async fn start_game(
         }
     }
 
-    // Persist last nickname & server
     {
         let mut guard = state
             .config
@@ -301,18 +274,7 @@ pub async fn start_game(
             .map_err(|_| "Ошибка блокировки конфига".to_string())?;
         guard.nickname = clean_nick.clone();
         guard.selected_server = server_number;
-        let active_id = guard.active_profile_id.clone();
-        if let Some(active) = guard.profiles.iter_mut().find(|p| p.id == active_id) {
-            active.nickname = clean_nick.clone();
-            active.server_number = server_number;
-        }
         let _ = save_config_atomic(&state.config_path, &guard);
-    }
-
-    if minimize_to_tray {
-        if let Some(win) = app.get_webview_window("main") {
-            let _ = win.hide();
-        }
     }
 
     Ok(LaunchResult {

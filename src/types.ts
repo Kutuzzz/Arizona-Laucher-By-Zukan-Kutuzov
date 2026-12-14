@@ -1,10 +1,16 @@
 export type TabId = "launch" | "servers" | "mods" | "settings";
 
-export interface PlayerProfile {
+export interface SavedLogin {
   id: string;
-  label: string;
   nickname: string;
   serverNumber: number;
+}
+
+export interface InstalledModRecord {
+  version: string;
+  title: string;
+  files: string[];
+  replaced: string[];
 }
 
 export interface LaunchParams {
@@ -24,16 +30,7 @@ export interface LaunchParams {
 }
 
 export interface AppearanceConfig {
-  wallpaperId: string;
-  customWallpaperPath: string | null;
   winterMode: boolean;
-  winterWallpaperMode: "winter-highway" | "winter-city" | "keep-current" | string;
-  snowEffect: boolean;
-}
-
-export interface BehaviorConfig {
-  minimizeToTrayOnLaunch: boolean;
-  closeToTray: boolean;
 }
 
 export interface LauncherConfig {
@@ -41,11 +38,10 @@ export interface LauncherConfig {
   nickname: string;
   selectedServer: number;
   favoriteServers: number[];
-  profiles: PlayerProfile[];
-  activeProfileId: string;
+  savedLogins: SavedLogin[];
+  installedMods: Record<string, InstalledModRecord>;
   launchParams: LaunchParams;
   appearance: AppearanceConfig;
-  behavior: BehaviorConfig;
 }
 
 export interface ServerInfo {
@@ -65,24 +61,38 @@ export interface GameCheckStatus {
   gameDir: string;
   hasGtaExe: boolean;
   hasArizonaAsi: boolean;
-  hasMoonloader: boolean;
   missingCritical: string[];
-  activeScriptsCount: number;
-  totalScriptsCount: number;
 }
 
-export interface MoonScript {
-  fileName: string;
-  displayName: string;
-  enabled: boolean;
-  compiled: boolean;
-  sizeBytes: number;
+export interface ArizonaModItem {
+  id: number;
+  title: string;
+  author: string;
+  version: string;
+  shortDescription: string;
+  description: string;
+  category: string;
+  imageUrl: string;
+  monthDownloads: number;
+  totalDownloads: number;
+  dependencyModsIds: number[];
+  isTopOfMonth: boolean;
+  installed: boolean;
 }
 
-export interface MoonScriptsOverview {
-  moonloaderFound: boolean;
-  moonloaderPath: string;
-  scripts: MoonScript[];
+export interface ModInstallProgress {
+  modId: number;
+  stage: string;
+  filesDone: number;
+  filesTotal: number;
+  bytesDone: number;
+  bytesTotal: number;
+}
+
+export interface ModActionResult {
+  success: boolean;
+  message: string;
+  filesCount: number;
 }
 
 export interface LaunchResult {
@@ -104,11 +114,4 @@ export interface OfficialImportResult {
   authCefEnable: boolean | null;
   weakPcLdo: boolean | null;
   allowHdr: boolean | null;
-}
-
-export interface WallpaperPreset {
-  id: string;
-  label: string;
-  url: string;
-  winterRecommended?: boolean;
 }

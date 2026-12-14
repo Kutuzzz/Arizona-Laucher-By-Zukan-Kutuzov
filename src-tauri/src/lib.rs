@@ -7,7 +7,7 @@ use config::AppState;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    Manager, WindowEvent,
+    Manager,
 };
 
 fn restore_main_window(app: &tauri::AppHandle) {
@@ -65,34 +65,19 @@ pub fn run() {
 
             Ok(())
         })
-        .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                let close_to_tray = window
-                    .app_handle()
-                    .state::<AppState>()
-                    .config
-                    .lock()
-                    .map(|c| c.behavior.close_to_tray)
-                    .unwrap_or(false);
-                if close_to_tray {
-                    api.prevent_close();
-                    let _ = window.hide();
-                }
-            }
-        })
         .invoke_handler(tauri::generate_handler![
             config::get_config,
             config::save_config,
             config::import_official_settings,
-            config::set_custom_wallpaper,
             config::get_config_dir,
             servers::fetch_servers,
             launcher::check_game_dir,
             launcher::start_game,
             launcher::is_gta_running,
             launcher::open_folder,
-            mods::list_moonloader_scripts,
-            mods::toggle_moonloader_script,
+            mods::fetch_arizona_mods,
+            mods::install_arizona_mod,
+            mods::uninstall_arizona_mod,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Arizona Launcher by Kutuzov");

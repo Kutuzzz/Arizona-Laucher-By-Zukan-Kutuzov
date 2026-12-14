@@ -1,4 +1,4 @@
-import { Lock, RefreshCw, Search, Star } from "lucide-react";
+import { Lock, RefreshCw, Star } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ServerInfo } from "../types";
 
@@ -12,7 +12,7 @@ interface ServersViewProps {
   onToggleFavorite: (num: number) => void;
 }
 
-type FilterMode = "all" | "favorites" | "vc";
+type FilterMode = "all" | "favorites";
 
 function padNum(n: number): string {
   return n < 10 ? `0${n}` : String(n);
@@ -27,53 +27,19 @@ export function ServersView({
   onSelectServer,
   onToggleFavorite,
 }: ServersViewProps) {
-  const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<FilterMode>("all");
 
-  const totalOnline = useMemo(() => servers.reduce((acc, s) => acc + s.online, 0), [servers]);
-
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return servers.filter((s) => {
-      if (filter === "favorites" && !favoriteServers.includes(s.number)) return false;
-      if (filter === "vc" && !s.isViceCity) return false;
-      if (!q) return true;
-      return (
-        s.name.toLowerCase().includes(q) ||
-        String(s.number).includes(q) ||
-        padNum(s.number).includes(q)
-      );
-    });
-  }, [servers, query, filter, favoriteServers]);
+    if (filter === "favorites") {
+      return servers.filter((s) => favoriteServers.includes(s.number));
+    }
+    return servers;
+  }, [servers, filter, favoriteServers]);
 
   return (
     <section className="panel-surface">
       <div className="panel-header">
-        <div>
-          <h2 className="panel-title">Серверы Arizona RP</h2>
-          <p className="panel-subtitle tabular">
-            Доступно серверов: {servers.length} · Суммарный онлайн:{" "}
-            {totalOnline.toLocaleString("ru-RU")}
-          </p>
-        </div>
-
-        <button type="button" className="btn-ghost" onClick={onRefresh} disabled={loading}>
-          <RefreshCw size={13} />
-          <span>{loading ? "Обновление..." : "Обновить онлайн"}</span>
-        </button>
-      </div>
-
-      <div className="toolbar-row">
-        <div className="search-wrap">
-          <Search size={14} style={{ color: "var(--text-muted)", flexShrink: 0 }} />
-          <input
-            type="text"
-            className="search-input"
-            placeholder="Поиск сервера по названию или номеру..."
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </div>
+        <h2 className="panel-title">Серверы Arizona RP</h2>
 
         <div className="filter-group">
           <button
@@ -81,21 +47,18 @@ export function ServersView({
             className={`btn-ghost ${filter === "all" ? "active" : ""}`}
             onClick={() => setFilter("all")}
           >
-            Все ({servers.length})
+            Все
           </button>
           <button
             type="button"
             className={`btn-ghost ${filter === "favorites" ? "active" : ""}`}
             onClick={() => setFilter("favorites")}
           >
-            Избранное ({favoriteServers.length})
+            Избранное
           </button>
-          <button
-            type="button"
-            className={`btn-ghost ${filter === "vc" ? "active" : ""}`}
-            onClick={() => setFilter("vc")}
-          >
-            Vice City
+          <button type="button" className="btn-ghost" onClick={onRefresh} disabled={loading}>
+            <RefreshCw size={13} />
+            <span>{loading ? "Обновление..." : "Обновить онлайн"}</span>
           </button>
         </div>
       </div>
@@ -103,7 +66,11 @@ export function ServersView({
       <div className="scroll-body">
         {filtered.length === 0 ? (
           <div className="empty-state">
-            <span>Серверы по вашему фильтру не найдены.</span>
+            <span>
+              {filter === "favorites"
+                ? "Нет избранных серверов — нажмите на звёздочку на карточке нужного сервера."
+                : "Список серверов пока пуст."}
+            </span>
           </div>
         ) : (
           <div className="servers-grid">
@@ -135,15 +102,18 @@ export function ServersView({
                       onDoubleClick={() => onSelectServer(srv.number, true)}
                     >
                       {srv.iconUrl ? (
-                        <img
-                          src={srv.iconUrl}
-                          alt=""
-                          className="server-icon"
-                          loading="lazy"
-                          onError={(e) => {
-                            e.currentTarget.style.display = "none";
-                          }}
-                        />
+                        <span className="server-icon-circle">
+                          <img
+                            src={srv.iconUrl}
+                            alt=""
+                            className="server-icon"
+                            loading="lazy"
+                            onError={(e) => {
+                              const parent = e.currentTarget.parentElement;
+                              if (parent) parent.style.display = "none";
+                            }}
+                          />
+                        </span>
                       ) : null}
                       <span className="server-num-badge">
                         {srv.isViceCity ? "VC" : `#${padNum(srv.number)}`}
