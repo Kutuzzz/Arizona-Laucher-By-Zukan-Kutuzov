@@ -195,7 +195,7 @@ export function SettingsView({
       <div className="panel-header">
         <div>
           <h2 className="panel-title">Настройки лаунчера</h2>
-          <p className="panel-subtitle">Arizona Launcher by Kutuzov · v1.6.0</p>
+          <p className="panel-subtitle">Arizona Launcher by Kutuzov · v1.7.0</p>
         </div>
       </div>
 
@@ -211,7 +211,7 @@ export function SettingsView({
               )}
             </div>
 
-            <div style={{ display: "flex", gap: 8 }}>
+            <div className="game-path-row">
               <div className="dock-input-wrap" style={{ flex: 1 }}>
                 <input
                   type="text"
@@ -244,8 +244,13 @@ export function SettingsView({
                 <RefreshCw size={13} />
                 <span>Проверить</span>
               </button>
-              <button type="button" className="btn-ghost" onClick={onOpenGameFolder}>
-                <FolderOpen size={13} />
+              <button
+                type="button"
+                className="btn-ghost game-path-icon-btn"
+                title="Открыть папку игры"
+                onClick={onOpenGameFolder}
+              >
+                <FolderOpen size={14} />
               </button>
             </div>
           </div>

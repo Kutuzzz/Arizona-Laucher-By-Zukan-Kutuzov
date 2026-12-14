@@ -597,12 +597,55 @@ input:-webkit-autofill:focus {
   max-width: 480px;
 }
 
-/* Bottom Sub-bar & Nav Cluster */
+/* Bottom Sub-bar, Capsule Anchor & Slide-Up Nav Drawer */
 .bottom-zone {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
   flex-shrink: 0;
+}
+
+.launch-fav-bar {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  transition: opacity 180ms ease;
+}
+
+.launch-fav-bar.dimmed-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.launch-fav-bar.with-saved {
+  max-width: calc(100% - 432px);
+}
+
+.capsule-anchor {
+  position: relative;
+}
+
+.nav-drawer {
+  position: absolute;
+  bottom: calc(100% + 14px);
+  right: 0;
+  z-index: 35;
+  opacity: 0;
+  transform: translateY(14px) scale(0.985);
+  transform-origin: bottom right;
+  pointer-events: none;
+  visibility: hidden;
+  transition:
+    opacity 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 220ms linear;
+}
+
+.nav-drawer.open {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+  visibility: visible;
 }
 
 .subbar {
@@ -798,26 +841,38 @@ input:-webkit-autofill:focus {
   color: var(--text-primary);
 }
 
-/* Saved Logins Popover — EXACTLY aligned above nav-cluster and identical width */
+/* Saved Logins Popover — aligned cleanly above the right side of the capsule dock */
 .saved-popover {
   position: absolute;
-  bottom: calc(100% + 12px);
-  left: 0;
+  bottom: calc(100% + 14px);
   right: 0;
-  width: 100%;
+  width: 416px;
+  max-width: 100%;
   padding: 12px;
   border-radius: var(--radius-md);
-  background: rgba(10, 16, 26, 0.46);
+  background: rgba(10, 16, 26, 0.62);
   backdrop-filter: blur(22px) saturate(165%);
   border: 1px solid var(--border-strong);
   box-shadow:
     var(--glass-highlight),
-    0 16px 38px rgba(0, 0, 0, 0.52);
+    0 16px 38px rgba(0, 0, 0, 0.54);
   display: flex;
   flex-direction: column;
   gap: 8px;
   overflow: visible;
-  z-index: 35;
+  z-index: 36;
+  animation: savedPopoverIn 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes savedPopoverIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .saved-popover.frosted {
@@ -851,15 +906,15 @@ input:-webkit-autofill:focus {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: 224px;
+  max-height: 248px;
   overflow-y: auto;
   padding-right: 2px;
 }
 
 .saved-item {
   display: flex;
-  align-items: center;
-  gap: 6px;
+  flex-direction: column;
+  gap: 7px;
   padding: 7px 9px;
   border-radius: 7px;
   border: 1px solid var(--border-subtle);
@@ -879,6 +934,13 @@ input:-webkit-autofill:focus {
   background: var(--accent-soft);
 }
 
+.saved-item-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
 .saved-item-btn {
   flex: 1;
   min-width: 0;
@@ -890,6 +952,146 @@ input:-webkit-autofill:focus {
   gap: 2px;
   cursor: pointer;
   text-align: left;
+}
+
+.saved-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.saved-act-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background 130ms ease,
+    border-color 130ms ease,
+    color 130ms ease;
+}
+
+.saved-act-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.saved-act-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.09);
+  color: var(--text-primary);
+}
+
+.saved-act-btn.play {
+  color: var(--text-secondary);
+}
+
+.saved-act-btn.play:hover:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+.saved-act-btn.key.has-pass,
+.saved-act-btn.key.editing {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+.saved-act-btn.danger:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(239, 68, 68, 0.36);
+  color: #fca5a5;
+}
+
+.saved-pass-editor {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.saved-pass-input-wrap {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 6px 0 9px;
+  border-radius: 6px;
+  background: rgba(5, 9, 16, 0.72);
+  border: 1px solid var(--border-strong);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.saved-pass-input-wrap:focus-within {
+  border-color: var(--accent-border);
+}
+
+.saved-pass-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.saved-pass-input:focus,
+.saved-pass-input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.saved-pass-input::placeholder {
+  color: var(--text-muted);
+}
+
+.saved-pass-eye {
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.saved-pass-eye:hover {
+  color: var(--text-primary);
+}
+
+.saved-pass-save {
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background 140ms ease,
+    color 140ms ease;
+}
+
+.saved-pass-save:hover {
+  background: var(--accent);
+  color: var(--accent-text);
 }
 
 .saved-item-nick {
@@ -920,8 +1122,8 @@ input:-webkit-autofill:focus {
     var(--glass-highlight),
     0 14px 36px rgba(0, 0, 0, 0.42);
   display: grid;
-  grid-template-columns: 186px minmax(180px, 230px) minmax(175px, 215px) 1fr;
-  gap: 14px;
+  grid-template-columns: 176px minmax(174px, 212px) minmax(170px, 204px) 1fr;
+  gap: 12px;
   align-items: center;
   transition:
     background 360ms ease,
@@ -1146,6 +1348,56 @@ input:-webkit-autofill:focus {
   box-shadow: inset 0 1px 0 rgba(240, 249, 255, 0.35);
 }
 
+.nav-toggle-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-input);
+  color: var(--text-secondary);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.nav-toggle-btn:hover {
+  border-color: var(--accent-border);
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.nav-toggle-btn.open {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.nav-toggle-btn.frosted {
+  border-color: rgba(196, 234, 255, 0.32);
+  box-shadow: inset 0 1px 0 rgba(235, 248, 255, 0.28);
+}
+
+.nav-toggle-btn.open.frosted {
+  border-color: rgba(203, 238, 255, 0.58);
+  box-shadow:
+    inset 0 1px 0 rgba(240, 249, 255, 0.38),
+    0 0 12px rgba(142, 213, 251, 0.22);
+}
+
+.nav-toggle-icon {
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nav-toggle-btn.open .nav-toggle-icon {
+  transform: rotate(45deg);
+}
+
 /* Secondary Glass Panels (Servers / Mods / Settings) */
 .panel-surface {
   position: relative;
@@ -1322,6 +1574,23 @@ input:-webkit-autofill:focus {
 
 .btn-accent-sm:hover:not(:disabled) {
   background: var(--accent-hover);
+}
+
+.game-path-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.game-path-row > * {
+  height: 38px;
+}
+
+.game-path-icon-btn {
+  width: 38px;
+  padding: 0;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
 /* Servers Grid + Circular Server Icons */
@@ -2406,8 +2675,9 @@ input:-webkit-autofill:focus {
 }
 
 .s2-item-num {
-  font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
   color: var(--text-muted);
   flex-shrink: 0;
 }
@@ -3095,7 +3365,7 @@ input:-webkit-autofill:focus {
     font-size: 11.5px;
   }
   .capsule-dock {
-    grid-template-columns: 158px minmax(150px, 190px) minmax(150px, 190px) 1fr;
+    grid-template-columns: 158px minmax(148px, 184px) minmax(146px, 182px) 1fr;
     gap: 10px;
     padding: 10px 14px;
   }

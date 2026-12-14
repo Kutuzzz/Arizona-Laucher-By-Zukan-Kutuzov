@@ -1,4 +1,14 @@
-import { AlertCircle, CheckCircle2, Snowflake, Trash2 } from "lucide-react";
+import {
+  AlertCircle,
+  Check,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Play,
+  Snowflake,
+  Trash2,
+} from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   cancelGameUpdate,
@@ -95,6 +105,10 @@ export function App() {
   const [gtaRunning, setGtaRunning] = useState(false);
   const [launching, setLaunching] = useState(false);
   const [savedMenuOpen, setSavedMenuOpen] = useState(false);
+  const [navDrawerOpen, setNavDrawerOpen] = useState(false);
+  const [editingPassId, setEditingPassId] = useState<string | null>(null);
+  const [savedPassDraft, setSavedPassDraft] = useState("");
+  const [showSavedPass, setShowSavedPass] = useState(false);
   const [previewAccent, setPreviewAccent] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimer = useRef<number | null>(null);
@@ -199,6 +213,16 @@ export function App() {
         if (qs.get("savedOpen") === "1") {
           setSavedMenuOpen(true);
         }
+        if (qs.get("savedPassOpen") === "1") {
+          setSavedMenuOpen(true);
+          if (loaded.savedLogins[0]) {
+            setEditingPassId(loaded.savedLogins[0].id);
+            setSavedPassDraft(loaded.savedLogins[0].autologinPassword ?? "");
+          }
+        }
+        if (qs.get("navOpen") === "1") {
+          setNavDrawerOpen(true);
+        }
         if (qs.get("demoFav") === "1" && loaded.favoriteServers.length === 0) {
           loaded.favoriteServers = [1, 8];
         }
@@ -293,20 +317,43 @@ export function App() {
   }, [config, ensureSeason]);
 
   useEffect(() => {
-    if (!savedMenuOpen) return;
+    if (!savedMenuOpen && !navDrawerOpen) return;
     const onOutside = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
+      if (!target) return;
       if (
-        target &&
+        savedMenuOpen &&
         target.closest(".saved-popover") === null &&
         target.closest(".saved-logins-box") === null
       ) {
         setSavedMenuOpen(false);
+        setEditingPassId(null);
+      }
+      if (
+        navDrawerOpen &&
+        target.closest(".nav-drawer") === null &&
+        target.closest(".nav-toggle-btn") === null
+      ) {
+        setNavDrawerOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (editingPassId) {
+        setEditingPassId(null);
+      } else if (savedMenuOpen) {
+        setSavedMenuOpen(false);
+      } else if (navDrawerOpen) {
+        setNavDrawerOpen(false);
       }
     };
     window.addEventListener("mousedown", onOutside);
-    return () => window.removeEventListener("mousedown", onOutside);
-  }, [savedMenuOpen]);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", onOutside);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [savedMenuOpen, navDrawerOpen, editingPassId]);
 
   useEffect(() => {
     let unlistenMod: (() => void) | null = null;
@@ -398,28 +445,33 @@ export function App() {
   const findServerLabel = useCallback(
     (num: number) => {
       const match = servers.find((s) => s.number === num);
-      if (!match) return `#${padNum(num)}`;
+      if (!match) return `№${padNum(num)}`;
       return match.isViceCity ? "VC · Vice City" : `${padNum(match.number)} · ${match.name}`;
     },
     [servers],
   );
 
   const handleLaunchForServer = useCallback(
-    async (targetServer: ServerInfo | null) => {
+    async (
+      targetServer: ServerInfo | null,
+      overrides?: { nickname?: string; autologinPassword?: string },
+    ) => {
       if (!config) return;
       const srv = targetServer ?? selectedServer;
       if (!srv) {
         showToast("Список серверов ещё не загружен — обновите список на вкладке «Серверы»", true);
         return;
       }
+      const launchNick = (overrides?.nickname ?? config.nickname).trim();
       setLaunching(true);
       try {
         const res = await startGame({
-          nickname: config.nickname,
+          nickname: launchNick,
           serverNumber: srv.number,
           serverIp: srv.ip,
           serverPort: srv.port,
           gamePath: config.gamePath,
+          autologinPassword: overrides?.autologinPassword,
         });
         if (res.success) {
           setGtaRunning(true);
@@ -433,6 +485,49 @@ export function App() {
       }
     },
     [config, selectedServer, showToast],
+  );
+
+  const handleLaunchSavedLogin = useCallback(
+    async (entry: SavedLogin) => {
+      if (!config) return;
+      const srv = servers.find((s) => s.number === entry.serverNumber) ?? null;
+      if (!srv) {
+        showToast("Сервер не найден в списке — обновите список серверов", true);
+        return;
+      }
+      setSavedMenuOpen(false);
+      setEditingPassId(null);
+      setNavDrawerOpen(false);
+      await persistConfig({
+        ...config,
+        nickname: entry.nickname,
+        selectedServer: entry.serverNumber,
+      });
+      await handleLaunchForServer(srv, {
+        nickname: entry.nickname,
+        autologinPassword: entry.autologinPassword?.trim() || undefined,
+      });
+    },
+    [config, servers, persistConfig, handleLaunchForServer, showToast],
+  );
+
+  const handleSaveSavedLoginPassword = useCallback(
+    (entryId: string, rawPassword: string) => {
+      if (!config) return;
+      const clean = rawPassword.trim();
+      const nextLogins = config.savedLogins.map((item) =>
+        item.id === entryId ? { ...item, autologinPassword: clean } : item,
+      );
+      void persistConfig({ ...config, savedLogins: nextLogins });
+      setEditingPassId(null);
+      setShowSavedPass(false);
+      showToast(
+        clean.length > 0
+          ? "Уникальный пароль сохранён для этого входа"
+          : "Уникальный пароль очищен — будет использоваться стандартный",
+      );
+    },
+    [config, persistConfig, showToast],
   );
 
   const handleAddSavedLogin = useCallback(() => {
@@ -455,6 +550,7 @@ export function App() {
       id: `login-${Date.now()}`,
       nickname: nick,
       serverNumber: config.selectedServer,
+      autologinPassword: "",
     };
     void persistConfig({
       ...config,
@@ -478,12 +574,15 @@ export function App() {
   const handleRemoveSavedLogin = useCallback(
     (id: string) => {
       if (!config) return;
+      if (editingPassId === id) {
+        setEditingPassId(null);
+      }
       void persistConfig({
         ...config,
         savedLogins: config.savedLogins.filter((item) => item.id !== id),
       });
     },
-    [config, persistConfig],
+    [config, editingPassId, persistConfig],
   );
 
   const handlePickGameDir = useCallback(async () => {
@@ -726,121 +825,216 @@ export function App() {
     { id: "settings", label: "Настройки" },
   ];
 
-  const bottomSubbar = (
-    <div className={`subbar ${favoriteServerObjects.length === 0 ? "nav-only" : ""}`}>
-      {favoriteServerObjects.length > 0 && (
-        <div className="fav-chips">
-          {favoriteServerObjects.map((srv) => {
-            const active = srv.number === config.selectedServer;
+  const navPill = (
+    <nav className={`seg-nav ${winter ? "frosted" : ""}`} aria-label="Разделы лаунчера">
+      <MiniSnowCap active={winter} variant="nav" />
+      <PillFrostOverlay active={winter} />
+      {tab === "launch" && (
+        <button
+          type="button"
+          className={`snow-nav-btn ${winter ? "winter-active" : ""}`}
+          title={winter ? "Отключить зимний режим" : "Включить зимний режим"}
+          aria-label="Зимний режим"
+          onClick={() =>
+            void persistConfig({
+              ...config,
+              appearance: {
+                ...config.appearance,
+                winterMode: !winter,
+              },
+            })
+          }
+        >
+          <Snowflake size={14} strokeWidth={1.9} />
+        </button>
+      )}
+      {navItems.map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          className={`seg-btn ${tab === item.id ? "active" : ""}`}
+          onClick={() => {
+            setSavedMenuOpen(false);
+            setEditingPassId(null);
+            setNavDrawerOpen(false);
+            setTab(item.id);
+          }}
+        >
+          {item.label}
+        </button>
+      ))}
+    </nav>
+  );
+
+  const favChipsRow =
+    favoriteServerObjects.length > 0 ? (
+      <div className="fav-chips">
+        {favoriteServerObjects.map((srv) => {
+          const active = srv.number === config.selectedServer;
+          return (
+            <button
+              key={srv.number}
+              type="button"
+              className={`fav-chip tabular ${active ? "active" : ""} ${winter ? "frosted" : ""}`}
+              onClick={() => {
+                void persistConfig({ ...config, selectedServer: srv.number });
+                if (tab !== "launch") setTab("launch");
+              }}
+            >
+              <MiniSnowCap active={winter} variant="chip" />
+              <PillFrostOverlay active={winter} />
+              <span style={{ position: "relative", zIndex: 2 }}>
+                {srv.isViceCity ? "VC" : padNum(srv.number)} · {srv.name}
+              </span>
+              <span className="fav-chip-online" style={{ position: "relative", zIndex: 2 }}>
+                {srv.online}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    ) : null;
+
+  const launchFavBar = favChipsRow ? (
+    <div
+      className={`launch-fav-bar ${navDrawerOpen ? "dimmed-hidden" : ""} ${savedMenuOpen ? "with-saved" : ""}`}
+    >
+      {favChipsRow}
+    </div>
+  ) : null;
+
+  const launchNavDrawer = (
+    <div className={`nav-drawer ${navDrawerOpen ? "open" : ""}`} aria-hidden={!navDrawerOpen}>
+      {navPill}
+    </div>
+  );
+
+  const launchSavedPopover = savedMenuOpen ? (
+    <div className={`saved-popover ${winter ? "frosted" : ""}`}>
+      <PanelFrostDecor active={winter} variant="popover" />
+      <div className="saved-popover-head">
+        <span className="section-heading">Избранные входы</span>
+      </div>
+      {config.savedLogins.length === 0 ? (
+        <div className="saved-empty">
+          Введите ник, выберите сервер и нажмите «+», чтобы сохранить вход.
+        </div>
+      ) : (
+        <div className="saved-list">
+          {config.savedLogins.map((entry) => {
+            const isCurrent =
+              entry.serverNumber === config.selectedServer &&
+              entry.nickname.toLowerCase() === config.nickname.trim().toLowerCase();
+            const hasUniquePass = Boolean(entry.autologinPassword?.trim());
+            const isEditingPass = editingPassId === entry.id;
             return (
-              <button
-                key={srv.number}
-                type="button"
-                className={`fav-chip tabular ${active ? "active" : ""} ${winter ? "frosted" : ""}`}
-                onClick={() => {
-                  void persistConfig({ ...config, selectedServer: srv.number });
-                  if (tab !== "launch") setTab("launch");
-                }}
-              >
-                <MiniSnowCap active={winter} variant="chip" />
-                <PillFrostOverlay active={winter} />
-                <span style={{ position: "relative", zIndex: 2 }}>
-                  {srv.isViceCity ? "VC" : padNum(srv.number)} · {srv.name}
-                </span>
-                <span className="fav-chip-online" style={{ position: "relative", zIndex: 2 }}>
-                  {srv.online}
-                </span>
-              </button>
+              <div key={entry.id} className={`saved-item ${isCurrent ? "active" : ""}`}>
+                <div className="saved-item-main">
+                  <button
+                    type="button"
+                    className="saved-item-btn"
+                    onClick={() => {
+                      handleApplySavedLogin(entry);
+                      setSavedMenuOpen(false);
+                      setEditingPassId(null);
+                    }}
+                  >
+                    <span className="saved-item-nick">{entry.nickname}</span>
+                    <span className="saved-item-srv">{findServerLabel(entry.serverNumber)}</span>
+                  </button>
+                  <div className="saved-item-actions">
+                    <button
+                      type="button"
+                      className="saved-act-btn play"
+                      title="Быстрый запуск с этим ником и сервером"
+                      aria-label={`Быстрый запуск ${entry.nickname}`}
+                      disabled={launching}
+                      onClick={() => void handleLaunchSavedLogin(entry)}
+                    >
+                      <Play size={12} fill="currentColor" />
+                    </button>
+                    <button
+                      type="button"
+                      className={`saved-act-btn key ${hasUniquePass ? "has-pass" : ""} ${isEditingPass ? "editing" : ""}`}
+                      title={
+                        hasUniquePass
+                          ? "Уникальный пароль задан (нажмите, чтобы изменить)"
+                          : "Задать уникальный пароль автологина"
+                      }
+                      aria-label={`Уникальный пароль для ${entry.nickname}`}
+                      onClick={() => {
+                        if (isEditingPass) {
+                          setEditingPassId(null);
+                          setShowSavedPass(false);
+                        } else {
+                          setEditingPassId(entry.id);
+                          setSavedPassDraft(entry.autologinPassword ?? "");
+                          setShowSavedPass(false);
+                        }
+                      }}
+                    >
+                      <KeyRound size={12.5} />
+                    </button>
+                    <button
+                      type="button"
+                      className="saved-act-btn danger"
+                      title="Удалить из избранных"
+                      aria-label={`Удалить ${entry.nickname}`}
+                      onClick={() => handleRemoveSavedLogin(entry.id)}
+                    >
+                      <Trash2 size={12.5} />
+                    </button>
+                  </div>
+                </div>
+
+                {isEditingPass && (
+                  <div className="saved-pass-editor">
+                    <div className="saved-pass-input-wrap">
+                      <input
+                        type={showSavedPass ? "text" : "password"}
+                        className="saved-pass-input"
+                        autoComplete="off"
+                        spellCheck={false}
+                        placeholder="Уникальный пароль (пусто = стандартный)"
+                        value={savedPassDraft}
+                        onChange={(e) => setSavedPassDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            handleSaveSavedLoginPassword(entry.id, savedPassDraft);
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="saved-pass-eye"
+                        title={showSavedPass ? "Скрыть пароль" : "Показать пароль"}
+                        onClick={() => setShowSavedPass((v) => !v)}
+                      >
+                        {showSavedPass ? <EyeOff size={12.5} /> : <Eye size={12.5} />}
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      className="saved-pass-save"
+                      title="Сохранить пароль"
+                      onClick={() => handleSaveSavedLoginPassword(entry.id, savedPassDraft)}
+                    >
+                      <Check size={13} strokeWidth={2.4} />
+                    </button>
+                  </div>
+                )}
+              </div>
             );
           })}
         </div>
       )}
+    </div>
+  ) : null;
 
-      <div className="nav-cluster">
-        {tab === "launch" && savedMenuOpen && (
-          <div className={`saved-popover ${winter ? "frosted" : ""}`}>
-            <PanelFrostDecor active={winter} variant="popover" />
-            <div className="saved-popover-head">
-              <span className="section-heading">Избранные входы</span>
-            </div>
-            {config.savedLogins.length === 0 ? (
-              <div className="saved-empty">
-                Введите ник, выберите сервер и нажмите «+», чтобы сохранить вход.
-              </div>
-            ) : (
-              <div className="saved-list">
-                {config.savedLogins.map((entry) => {
-                  const isCurrent =
-                    entry.serverNumber === config.selectedServer &&
-                    entry.nickname.toLowerCase() === config.nickname.trim().toLowerCase();
-                  return (
-                    <div key={entry.id} className={`saved-item ${isCurrent ? "active" : ""}`}>
-                      <button
-                        type="button"
-                        className="saved-item-btn"
-                        onClick={() => {
-                          handleApplySavedLogin(entry);
-                          setSavedMenuOpen(false);
-                        }}
-                      >
-                        <span className="saved-item-nick">{entry.nickname}</span>
-                        <span className="saved-item-srv">
-                          {findServerLabel(entry.serverNumber)}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        className="star-btn"
-                        title="Удалить из избранных"
-                        onClick={() => handleRemoveSavedLogin(entry.id)}
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
-
-        <nav className={`seg-nav ${winter ? "frosted" : ""}`} aria-label="Разделы лаунчера">
-          <MiniSnowCap active={winter} variant="nav" />
-          <PillFrostOverlay active={winter} />
-          {tab === "launch" && (
-            <button
-              type="button"
-              className={`snow-nav-btn ${winter ? "winter-active" : ""}`}
-              title={winter ? "Отключить зимний режим" : "Включить зимний режим"}
-              aria-label="Зимний режим"
-              onClick={() =>
-                void persistConfig({
-                  ...config,
-                  appearance: {
-                    ...config.appearance,
-                    winterMode: !winter,
-                  },
-                })
-              }
-            >
-              <Snowflake size={14} strokeWidth={1.9} />
-            </button>
-          )}
-          {navItems.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={`seg-btn ${tab === item.id ? "active" : ""}`}
-              onClick={() => {
-                setSavedMenuOpen(false);
-                setTab(item.id);
-              }}
-            >
-              {item.label}
-            </button>
-          ))}
-        </nav>
-      </div>
+  const bottomSubbar = (
+    <div className={`subbar ${favoriteServerObjects.length === 0 ? "nav-only" : ""}`}>
+      {favChipsRow}
+      <div className="nav-cluster">{navPill}</div>
     </div>
   );
 
@@ -875,14 +1069,30 @@ export function App() {
               gtaRunning={gtaRunning}
               launching={launching}
               savedMenuOpen={savedMenuOpen}
-              subbar={bottomSubbar}
+              navDrawerOpen={navDrawerOpen}
+              favChips={launchFavBar}
+              navDrawer={launchNavDrawer}
+              savedPopover={launchSavedPopover}
               onNicknameChange={(nick) => setConfig({ ...config, nickname: nick })}
               onNicknameCommit={() => void persistConfig(config)}
               onOpenServersTab={() => {
                 setSavedMenuOpen(false);
+                setEditingPassId(null);
+                setNavDrawerOpen(false);
                 setTab("servers");
               }}
-              onToggleSavedMenu={() => setSavedMenuOpen((v) => !v)}
+              onToggleSavedMenu={() => {
+                setNavDrawerOpen(false);
+                setSavedMenuOpen((v) => {
+                  if (v) setEditingPassId(null);
+                  return !v;
+                });
+              }}
+              onToggleNavDrawer={() => {
+                setSavedMenuOpen(false);
+                setEditingPassId(null);
+                setNavDrawerOpen((v) => !v);
+              }}
               onAddSavedLogin={handleAddSavedLogin}
               onLaunch={() => void handleLaunchForServer(selectedServer)}
             />

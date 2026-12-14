@@ -4,6 +4,7 @@ export interface SavedLogin {
   id: string;
   nickname: string;
   serverNumber: number;
+  autologinPassword?: string;
 }
 
 export interface InstalledModRecord {

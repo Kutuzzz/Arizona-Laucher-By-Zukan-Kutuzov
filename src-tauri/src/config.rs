@@ -13,6 +13,8 @@ pub struct SavedLogin {
     pub id: String,
     pub nickname: String,
     pub server_number: u32,
+    #[serde(default)]
+    pub autologin_password: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -849,6 +851,7 @@ mod tests {
                 id: "1".to_string(),
                 nickname: "Zukan_Kutuzov".to_string(),
                 server_number: 7,
+                autologin_password: "secret_123".to_string(),
             }],
             appearance: AppearanceConfig {
                 wallpaper_id: "katana-black".to_string(),

@@ -155,6 +155,7 @@ fn handle_tray_quick_launch(app: &tauri::AppHandle, idx: usize) {
             ip,
             7777,
             None,
+            Some(login.autologin_password),
         )
         .await
         {

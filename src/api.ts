@@ -43,9 +43,14 @@ const PREVIEW_CONFIG: LauncherConfig = {
   selectedServer: 8,
   favoriteServers: [1, 8],
   savedLogins: [
-    { id: "login-1", nickname: "Zukan_Kutuzov", serverNumber: 8 },
-    { id: "login-2", nickname: "Kutuzov_Twink", serverNumber: 8 },
-    { id: "login-3", nickname: "Artem_Torbov", serverNumber: 1 },
+    {
+      id: "login-1",
+      nickname: "Zukan_Kutuzov",
+      serverNumber: 8,
+      autologinPassword: "demo_unique_pass",
+    },
+    { id: "login-2", nickname: "Kutuzov_Twink", serverNumber: 8, autologinPassword: "" },
+    { id: "login-3", nickname: "Artem_Torbov", serverNumber: 1, autologinPassword: "" },
   ],
   installedMods: {},
   serverPlaytimeSecs: {
@@ -314,6 +319,7 @@ export async function startGame(params: {
   serverIp: string;
   serverPort: number;
   gamePath?: string;
+  autologinPassword?: string;
 }): Promise<LaunchResult> {
   if (!isTauriRuntime()) {
     return {
@@ -328,6 +334,7 @@ export async function startGame(params: {
     serverIp: params.serverIp,
     serverPort: params.serverPort,
     gamePath: params.gamePath ?? null,
+    autologinPassword: params.autologinPassword ?? null,
   });
 }
 

@@ -1,4 +1,4 @@
-use crate::config::{normalize_game_dir, save_config_atomic, AppState, LaunchParams};
+use crate::config::{normalize_game_dir, save_config_atomic, AppState, LaunchParams, SavedLogin};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -464,7 +464,40 @@ fn spawn_monitor_dialog_auto_confirm(target_pid: u32, native_w: u32, native_h: u
 #[cfg(not(windows))]
 fn spawn_monitor_dialog_auto_confirm(_target_pid: u32, _native_w: u32, _native_h: u32) {}
 
+/// Resolves the effective autologin password for a (nickname, server_number) launch:
+/// 1) If autologin is disabled -> empty.
+/// 2) Explicit override password if provided & non-empty.
+/// 3) SavedLogin matching (server_number, nickname) with non-empty unique password.
+/// 4) Fallback to default `launch_params.autologin_password`.
+pub fn resolve_effective_autologin_password(
+    params: &LaunchParams,
+    saved_logins: &[SavedLogin],
+    nickname: &str,
+    server_number: u32,
+    password_override: Option<&str>,
+) -> String {
+    if !params.autologin {
+        return String::new();
+    }
+    if let Some(ov) = password_override {
+        let t = ov.trim();
+        if !t.is_empty() {
+            return t.to_string();
+        }
+    }
+    let clean_nick = nickname.trim();
+    if let Some(matched) = saved_logins.iter().find(|entry| {
+        entry.server_number == server_number
+            && entry.nickname.trim().eq_ignore_ascii_case(clean_nick)
+            && !entry.autologin_password.trim().is_empty()
+    }) {
+        return matched.autologin_password.trim().to_string();
+    }
+    params.autologin_password.trim().to_string()
+}
+
 #[cfg(windows)]
+#[allow(clippy::too_many_arguments)]
 fn write_samp_and_arizona_registry(
     nickname: &str,
     mem_mb: u32,
@@ -472,6 +505,8 @@ fn write_samp_and_arizona_registry(
     server_ip: &str,
     server_port: u16,
     params: &LaunchParams,
+    effective_autologin_password: &str,
+    clear_server_ng_autologin_if_empty: bool,
     native_mode: (u32, u32, u32),
 ) {
     use winreg::enums::HKEY_CURRENT_USER;
@@ -499,20 +534,26 @@ fn write_samp_and_arizona_registry(
         }
     }
 
-    // 3. Write in-launcher autologin password to Arizona's native AutoLogin registry keys when configured
-    let pass = params.autologin_password.trim();
+    // 3. Write effective autologin password (per-account unique or default) to Arizona's native registry keys
+    let pass = effective_autologin_password.trim();
+    let ip_port = format!("{}:{server_port}", server_ip.trim());
     if params.autologin && !pass.is_empty() {
-        let ip_port = format!("{}:{server_port}", server_ip.trim());
         if let Ok((ng_key, _)) = hkcu.create_subkey("Software\\ARIZONA GAMES\\NG\\AutoLogin") {
             let _ = ng_key.set_value(&ip_port, &pass);
         }
         if let Ok((legacy_key, _)) = hkcu.create_subkey("Software\\ARIZONA GAMES\\AutoLogin") {
             let _ = legacy_key.set_value(nickname, &pass);
         }
+    } else if params.autologin && clear_server_ng_autologin_if_empty {
+        // Prevent leaking another account's unique password on the same server when this account has none
+        if let Ok((ng_key, _)) = hkcu.create_subkey("Software\\ARIZONA GAMES\\NG\\AutoLogin") {
+            let _ = ng_key.set_value(&ip_port, &"");
+        }
     }
 }
 
 #[cfg(not(windows))]
+#[allow(clippy::too_many_arguments)]
 fn write_samp_and_arizona_registry(
     _nickname: &str,
     _mem_mb: u32,
@@ -520,6 +561,8 @@ fn write_samp_and_arizona_registry(
     _server_ip: &str,
     _server_port: u16,
     _params: &LaunchParams,
+    _effective_autologin_password: &str,
+    _clear_server_ng_autologin_if_empty: bool,
     _native_mode: (u32, u32, u32),
 ) {
 }
@@ -548,6 +591,7 @@ pub async fn launch_game_for_state(
     server_ip: String,
     server_port: u16,
     game_path_override: Option<String>,
+    autologin_password_override: Option<String>,
 ) -> Result<LaunchResult, String> {
     let clean_nick = sanitize_nickname(&nickname);
     if clean_nick.len() < 3 {
@@ -567,7 +611,7 @@ pub async fn launch_game_for_state(
         });
     }
 
-    let (stored_game_path, launch_params, client_user_id) = {
+    let (stored_game_path, launch_params, client_user_id, saved_logins) = {
         let guard = state
             .config
             .lock()
@@ -576,8 +620,20 @@ pub async fn launch_game_for_state(
             guard.game_path.clone(),
             guard.launch_params.clone(),
             guard.client_user_id.clone(),
+            guard.saved_logins.clone(),
         )
     };
+
+    let effective_autologin_password = resolve_effective_autologin_password(
+        &launch_params,
+        &saved_logins,
+        &clean_nick,
+        server_number,
+        autologin_password_override.as_deref(),
+    );
+    let any_unique_pass_on_server = saved_logins.iter().any(|entry| {
+        entry.server_number == server_number && !entry.autologin_password.trim().is_empty()
+    });
 
     let game_path = game_path_override
         .map(|s| normalize_game_dir(&s))
@@ -609,7 +665,7 @@ pub async fn launch_game_for_state(
         &state.config_dir,
         launch_params.autologin,
         &clean_nick,
-        &launch_params.autologin_password,
+        &effective_autologin_password,
     );
 
     let game_dir = PathBuf::from(&check.game_dir);
@@ -630,6 +686,8 @@ pub async fn launch_game_for_state(
         &server_ip,
         server_port,
         &launch_params,
+        &effective_autologin_password,
+        any_unique_pass_on_server,
         native_mode,
     );
 
@@ -703,6 +761,7 @@ pub async fn start_game(
     server_ip: String,
     server_port: u16,
     game_path: Option<String>,
+    autologin_password: Option<String>,
 ) -> Result<LaunchResult, String> {
     launch_game_for_state(
         &state,
@@ -711,6 +770,7 @@ pub async fn start_game(
         server_ip,
         server_port,
         game_path,
+        autologin_password,
     )
     .await
 }
@@ -869,5 +929,51 @@ mod tests {
         ];
         assert_eq!(pick_best_resolution_index(&items, 1920, 1080), Some(3));
         assert_eq!(pick_best_resolution_index(&items, 1280, 720), Some(1));
+    }
+
+    #[test]
+    fn resolves_unique_saved_login_password_before_default() {
+        let params = LaunchParams {
+            autologin: true,
+            autologin_password: "default_pass".to_string(),
+            ..Default::default()
+        };
+        let saved = vec![
+            SavedLogin {
+                id: "1".to_string(),
+                nickname: "Zukan_Kutuzov".to_string(),
+                server_number: 8,
+                autologin_password: "unique_rr_pass".to_string(),
+            },
+            SavedLogin {
+                id: "2".to_string(),
+                nickname: "Kutuzov_Twink".to_string(),
+                server_number: 8,
+                autologin_password: String::new(),
+            },
+        ];
+
+        assert_eq!(
+            resolve_effective_autologin_password(&params, &saved, "zukan_kutuzov", 8, None),
+            "unique_rr_pass"
+        );
+        assert_eq!(
+            resolve_effective_autologin_password(&params, &saved, "Kutuzov_Twink", 8, None),
+            "default_pass"
+        );
+        assert_eq!(
+            resolve_effective_autologin_password(&params, &saved, "Other_Player", 1, None),
+            "default_pass"
+        );
+
+        let disabled = LaunchParams {
+            autologin: false,
+            autologin_password: "default_pass".to_string(),
+            ..Default::default()
+        };
+        assert_eq!(
+            resolve_effective_autologin_password(&disabled, &saved, "Zukan_Kutuzov", 8, None),
+            ""
+        );
     }
 }
