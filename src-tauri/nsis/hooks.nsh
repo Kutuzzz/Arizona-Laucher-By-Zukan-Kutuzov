@@ -13,6 +13,8 @@
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
+  ; Clean up legacy lowercase binary name if updating in-place
+  Delete "$INSTDIR\arizona-launcher-by-kutuzov.exe"
   ; Create an explicit Start Menu shortcut for the full uninstaller alongside the app shortcut
   CreateDirectory "$SMPROGRAMS\Arizona Launcher by Kutuzov"
   CreateShortcut "$SMPROGRAMS\Arizona Launcher by Kutuzov\Удалить Arizona Launcher by Kutuzov.lnk" "$INSTDIR\uninstall.exe" "" "$INSTDIR\uninstall.exe" 0

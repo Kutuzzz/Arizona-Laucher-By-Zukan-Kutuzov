@@ -1,7 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Arizona Launcher by Kutuzov",
-  "version": "1.7.1",
+  "mainBinaryName": "Arizona-Launcher-By-Kutuzov",
+  "version": "1.8.0",
   "identifier": "dev.kutuzov.arizona.launcher",
   "build": {
     "beforeDevCommand": "pnpm dev",
@@ -43,7 +44,7 @@
     "publisher": "Zukan Kutuzov Dev",
     "copyright": "© 2026 Zukan Kutuzov Dev",
     "shortDescription": "Кастомный лаунчер Arizona RP",
-    "longDescription": "Arizona Launcher by Kutuzov — строгий и быстрый кастомный лаунчер для серверов Arizona RP с переключаемой зимней темой, профилями и менеджером MoonLoader.",
+    "longDescription": "Кастомный лаунчер для серверов Arizona RP (Windows x64).",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

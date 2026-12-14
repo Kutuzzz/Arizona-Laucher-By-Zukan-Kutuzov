@@ -109,7 +109,6 @@ export function App() {
   const [editingPassId, setEditingPassId] = useState<string | null>(null);
   const [savedPassDraft, setSavedPassDraft] = useState("");
   const [showSavedPass, setShowSavedPass] = useState(false);
-  const [previewAccent, setPreviewAccent] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimer = useRef<number | null>(null);
   const seasonFetchingRef = useRef<Set<number>>(new Set());
@@ -205,10 +204,6 @@ export function App() {
         const qBg = qs.get("bg");
         if (qBg) {
           loaded.appearance.wallpaperId = qBg;
-        }
-        const qAccent = qs.get("accent");
-        if (qAccent) {
-          setPreviewAccent(qAccent);
         }
         if (qs.get("savedOpen") === "1") {
           setSavedMenuOpen(true);
@@ -770,11 +765,7 @@ export function App() {
 
   if (compact) {
     return (
-      <div
-        className="app-shell compact-mode"
-        data-winter={winter ? "true" : "false"}
-        data-accent={!winter && previewAccent ? previewAccent : undefined}
-      >
+      <div className="app-shell compact-mode" data-winter={winter ? "true" : "false"}>
         <div className="bg-photo" style={{ backgroundImage: `url('${bgUrl}')` }} />
         <div className="bg-scrim compact-scrim" />
         <SnowOverlay active={winter} />
@@ -1042,7 +1033,6 @@ export function App() {
     <div
       className={`app-shell ${tab !== "launch" ? "panel-open" : ""}`}
       data-winter={winter ? "true" : "false"}
-      data-accent={!winter && previewAccent ? previewAccent : undefined}
     >
       <div className="bg-photo" style={{ backgroundImage: `url('${bgUrl}')` }} />
       <div className="bg-scrim" />

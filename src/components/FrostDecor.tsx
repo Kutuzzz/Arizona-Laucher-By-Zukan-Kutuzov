@@ -2,10 +2,7 @@ interface FrostProps {
   active: boolean;
 }
 
-/**
- * Photorealistic Antigravity-style hoarfrost + organic snow drift cap
- * for the bottom Floating Capsule Dock.
- */
+/** Snow cap and frost overlay for the bottom dock. */
 export function CapsuleFrostDecor({ active }: FrostProps) {
   if (!active) return null;
 
@@ -40,10 +37,7 @@ export function CapsuleFrostDecor({ active }: FrostProps) {
   );
 }
 
-/**
- * Organic snow drift cap + subtle hoarfrost rim for full glass panels
- * (Servers, Mods, Settings) and Saved Logins popover.
- */
+/** Snow cap and frost rim for panels and popovers. */
 export function PanelFrostDecor({
   active,
   variant = "panel",
@@ -91,9 +85,7 @@ export function PanelFrostDecor({
   );
 }
 
-/**
- * Soft miniature snow cap for buttons, online badge, nav bar, and favorite server pills.
- */
+/** Small snow cap for buttons, nav bar, and server chips. */
 export function MiniSnowCap({
   active,
   variant = "button",
@@ -129,9 +121,7 @@ export function MiniSnowCap({
   );
 }
 
-/**
- * Photorealistic hoarfrost corner texture for compact pills (nav bar, favorite server chips, badge).
- */
+/** Frost overlay for compact pills and nav bar. */
 export function PillFrostOverlay({ active }: FrostProps) {
   if (!active) return null;
   return (
