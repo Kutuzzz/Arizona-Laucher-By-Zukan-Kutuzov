@@ -5,13 +5,18 @@ import {
   checkGameDir,
   checkGameUpdates,
   fetchArizonaMods,
+  fetchServerSeason,
   fetchServers,
   getConfig,
+  getPlaytimeSnapshot,
   installArizonaMod,
   installGameUpdates,
   isGtaRunning,
+  isTauriRuntime,
   onGameUpdateProgress,
   onModProgress,
+  onPlaytimeUpdated,
+  onTrayLaunchResult,
   openFolder,
   pickGameDirectory,
   saveConfig,
@@ -19,13 +24,16 @@ import {
   startGame,
   uninstallArizonaMod,
 } from "./api";
+import { ChatlogView } from "./components/ChatlogView";
 import { CompactView } from "./components/CompactView";
 import { MiniSnowCap, PanelFrostDecor, PillFrostOverlay } from "./components/FrostDecor";
 import { LaunchView } from "./components/LaunchView";
 import { ModsView } from "./components/ModsView";
+import { MonitoringView } from "./components/MonitoringView";
 import { ServersView } from "./components/ServersView";
 import { SettingsView } from "./components/SettingsView";
 import { SnowOverlay } from "./components/SnowOverlay";
+import { TaxCalculatorView } from "./components/TaxCalculatorView";
 import { TitleBar } from "./components/TitleBar";
 import type {
   ArizonaModItem,
@@ -35,7 +43,9 @@ import type {
   LauncherConfig,
   LaunchParams,
   ModInstallProgress,
+  PlaytimeSnapshot,
   SavedLogin,
+  SeasonInfo,
   ServerInfo,
   TabId,
 } from "./types";
@@ -45,6 +55,16 @@ interface ToastState {
   message: string;
   isError: boolean;
 }
+
+const VALID_TABS: TabId[] = [
+  "launch",
+  "servers",
+  "mods",
+  "monitoring",
+  "taxes",
+  "chatlog",
+  "settings",
+];
 
 function padNum(n: number): string {
   return n < 10 ? `0${n}` : String(n);
@@ -63,11 +83,19 @@ export function App() {
   const [updateCheck, setUpdateCheck] = useState<GameUpdateCheckResult | null>(null);
   const [updateProgress, setUpdateProgress] = useState<GameUpdateProgress | null>(null);
   const [updateBusy, setUpdateBusy] = useState<"idle" | "checking" | "installing">("idle");
+  const [seasonMap, setSeasonMap] = useState<Record<number, SeasonInfo>>({});
+  const [playtime, setPlaytime] = useState<PlaytimeSnapshot>({
+    perServerSecs: {},
+    activeServer: null,
+    inGameActive: false,
+  });
   const [gtaRunning, setGtaRunning] = useState(false);
   const [launching, setLaunching] = useState(false);
   const [savedMenuOpen, setSavedMenuOpen] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimer = useRef<number | null>(null);
+  const seasonFetchingRef = useRef<Set<number>>(new Set());
+  const autoUpdateRanRef = useRef(false);
 
   const showToast = useCallback((message: string, isError = false) => {
     setToast({ message, isError });
@@ -77,6 +105,19 @@ export function App() {
     toastTimer.current = window.setTimeout(() => {
       setToast(null);
     }, 3600);
+  }, []);
+
+  const ensureSeason = useCallback((serverNumber: number) => {
+    if (serverNumber <= 0 || serverNumber > 99) return;
+    if (seasonFetchingRef.current.has(serverNumber)) return;
+    seasonFetchingRef.current.add(serverNumber);
+    void fetchServerSeason(serverNumber)
+      .then((info) => {
+        setSeasonMap((prev) => ({ ...prev, [serverNumber]: info }));
+      })
+      .catch(() => {
+        seasonFetchingRef.current.delete(serverNumber);
+      });
   }, []);
 
   const refreshServers = useCallback(
@@ -130,7 +171,7 @@ export function App() {
         if (!mounted) return;
         const qs = new URLSearchParams(window.location.search);
         const qTab = qs.get("tab") as TabId | null;
-        if (qTab && ["launch", "servers", "mods", "settings"].includes(qTab)) {
+        if (qTab && VALID_TABS.includes(qTab)) {
           setTab(qTab);
         }
         if (qs.get("winter") === "1") {
@@ -163,11 +204,60 @@ export function App() {
           });
         }
         setConfig(loaded);
-        await Promise.all([
+        ensureSeason(loaded.selectedServer);
+        const [ptSnap] = await Promise.all([
+          getPlaytimeSnapshot().catch(() => null),
           refreshServers(true),
           refreshGameCheck(loaded.gamePath),
           refreshMods(true),
         ]);
+        if (mounted && ptSnap) {
+          setPlaytime(ptSnap);
+        }
+
+        // Auto-check and auto-download missing game updates on launcher start if enabled
+        if (
+          mounted &&
+          isTauriRuntime() &&
+          loaded.autoUpdateOnLaunch &&
+          loaded.gamePath.trim().length > 0 &&
+          !autoUpdateRanRef.current
+        ) {
+          autoUpdateRanRef.current = true;
+          const runningNow = await isGtaRunning().catch(() => false);
+          if (!runningNow && mounted) {
+            setUpdateBusy("checking");
+            try {
+              const checkRes = await checkGameUpdates();
+              if (!mounted) return;
+              setUpdateCheck(checkRes);
+              if (!checkRes.upToDate) {
+                showToast(`Автообновление: загружаем ${checkRes.filesToDownload} файлов...`);
+                setUpdateBusy("installing");
+                const instRes = await installGameUpdates();
+                if (!mounted) return;
+                showToast(instRes.message, !instRes.success);
+                if (instRes.success) {
+                  setUpdateCheck({
+                    ...checkRes,
+                    upToDate: true,
+                    filesToDownload: 0,
+                    downloadBytes: 0,
+                    filesToDelete: 0,
+                    sampleFiles: [],
+                  });
+                }
+              }
+            } catch {
+              // Silent fail on startup auto-update check
+            } finally {
+              if (mounted) {
+                setUpdateBusy("idle");
+                setUpdateProgress(null);
+              }
+            }
+          }
+        }
       } catch (err) {
         showToast(`Ошибка загрузки конфига: ${String(err)}`, true);
       }
@@ -176,7 +266,12 @@ export function App() {
     return () => {
       mounted = false;
     };
-  }, [refreshServers, refreshGameCheck, refreshMods, showToast]);
+  }, [ensureSeason, refreshServers, refreshGameCheck, refreshMods, showToast]);
+
+  useEffect(() => {
+    if (!config) return;
+    ensureSeason(config.selectedServer);
+  }, [config, ensureSeason]);
 
   useEffect(() => {
     if (!savedMenuOpen) return;
@@ -197,21 +292,32 @@ export function App() {
   useEffect(() => {
     let unlistenMod: (() => void) | null = null;
     let unlistenUpd: (() => void) | null = null;
-    void onModProgress((prog) => {
-      setModProgress(prog);
-    }).then((fn) => {
+    let unlistenPt: (() => void) | null = null;
+    let unlistenTray: (() => void) | null = null;
+
+    void onModProgress((prog) => setModProgress(prog)).then((fn) => {
       unlistenMod = fn;
     });
-    void onGameUpdateProgress((prog) => {
-      setUpdateProgress(prog);
-    }).then((fn) => {
+    void onGameUpdateProgress((prog) => setUpdateProgress(prog)).then((fn) => {
       unlistenUpd = fn;
     });
+    void onPlaytimeUpdated((snap) => setPlaytime(snap)).then((fn) => {
+      unlistenPt = fn;
+    });
+    void onTrayLaunchResult((res) => {
+      showToast(res.message, !res.success);
+      if (res.success) setGtaRunning(true);
+    }).then((fn) => {
+      unlistenTray = fn;
+    });
+
     return () => {
       if (unlistenMod) unlistenMod();
       if (unlistenUpd) unlistenUpd();
+      if (unlistenPt) unlistenPt();
+      if (unlistenTray) unlistenTray();
     };
-  }, []);
+  }, [showToast]);
 
   useEffect(() => {
     const srvTimer = window.setInterval(() => {
@@ -254,7 +360,7 @@ export function App() {
     return config.favoriteServers
       .map((num) => servers.find((s) => s.number === num))
       .filter((s): s is ServerInfo => Boolean(s))
-      .slice(0, 5);
+      .slice(0, 4);
   }, [config, servers]);
 
   const findServerLabel = useCallback(
@@ -266,32 +372,36 @@ export function App() {
     [servers],
   );
 
-  const handleLaunch = useCallback(async () => {
-    if (!config) return;
-    if (!selectedServer) {
-      showToast("Список серверов ещё не загружен — обновите список на вкладке «Серверы»", true);
-      return;
-    }
-    setLaunching(true);
-    try {
-      const res = await startGame({
-        nickname: config.nickname,
-        serverNumber: selectedServer.number,
-        serverIp: selectedServer.ip,
-        serverPort: selectedServer.port,
-      });
-      if (res.success) {
-        showToast(res.message);
-        setGtaRunning(true);
-      } else {
-        showToast(res.message, true);
+  const handleLaunchForServer = useCallback(
+    async (targetServer: ServerInfo | null) => {
+      if (!config) return;
+      const srv = targetServer ?? selectedServer;
+      if (!srv) {
+        showToast("Список серверов ещё не загружен — обновите список на вкладке «Серверы»", true);
+        return;
       }
-    } catch (err) {
-      showToast(`Ошибка запуска: ${String(err)}`, true);
-    } finally {
-      setLaunching(false);
-    }
-  }, [config, selectedServer, showToast]);
+      setLaunching(true);
+      try {
+        const res = await startGame({
+          nickname: config.nickname,
+          serverNumber: srv.number,
+          serverIp: srv.ip,
+          serverPort: srv.port,
+        });
+        if (res.success) {
+          showToast(res.message);
+          setGtaRunning(true);
+        } else {
+          showToast(res.message, true);
+        }
+      } catch (err) {
+        showToast(`Ошибка запуска: ${String(err)}`, true);
+      } finally {
+        setLaunching(false);
+      }
+    },
+    [config, selectedServer, showToast],
+  );
 
   const handleAddSavedLogin = useCallback(() => {
     if (!config) return;
@@ -534,12 +644,22 @@ export function App() {
               })
             }
             onExitCompact={() => void handleToggleCompactMode(false)}
-            onLaunch={() => void handleLaunch()}
+            onLaunch={() => void handleLaunchForServer(selectedServer)}
           />
         </div>
       </div>
     );
   }
+
+  const navItems: Array<{ id: TabId; label: string }> = [
+    { id: "launch", label: "Запуск" },
+    { id: "servers", label: "Серверы" },
+    { id: "mods", label: "Моды" },
+    { id: "monitoring", label: "Мониторинг" },
+    { id: "taxes", label: "Налоги" },
+    { id: "chatlog", label: "Чатлог" },
+    { id: "settings", label: "Настройки" },
+  ];
 
   const bottomSubbar = (
     <div className={`subbar ${favoriteServerObjects.length === 0 ? "nav-only" : ""}`}>
@@ -641,14 +761,7 @@ export function App() {
               <Snowflake size={14} strokeWidth={1.9} />
             </button>
           )}
-          {(
-            [
-              { id: "launch", label: "Запуск" },
-              { id: "servers", label: "Серверы" },
-              { id: "mods", label: "Моды" },
-              { id: "settings", label: "Настройки" },
-            ] as const
-          ).map((item) => (
+          {navItems.map((item) => (
             <button
               key={item.id}
               type="button"
@@ -691,6 +804,8 @@ export function App() {
               config={config}
               servers={servers}
               selectedServer={selectedServer}
+              season={seasonMap[config.selectedServer] ?? null}
+              showSeasonOnHome={config.appearance.showSeasonOnHome}
               gtaRunning={gtaRunning}
               launching={launching}
               savedMenuOpen={savedMenuOpen}
@@ -703,7 +818,7 @@ export function App() {
               }}
               onToggleSavedMenu={() => setSavedMenuOpen((v) => !v)}
               onAddSavedLogin={handleAddSavedLogin}
-              onLaunch={() => void handleLaunch()}
+              onLaunch={() => void handleLaunchForServer(selectedServer)}
             />
           ) : (
             <>
@@ -712,8 +827,13 @@ export function App() {
                   servers={servers}
                   selectedServerNumber={config.selectedServer}
                   favoriteServers={config.favoriteServers}
+                  savedLogins={config.savedLogins}
+                  currentNickname={config.nickname}
+                  playtime={playtime}
+                  seasonMap={seasonMap}
                   loading={serversLoading}
                   winterMode={winter}
+                  launching={launching}
                   onRefresh={() => void refreshServers(false)}
                   onSelectServer={(num, goToLaunch) => {
                     void persistConfig({ ...config, selectedServer: num });
@@ -726,6 +846,16 @@ export function App() {
                       : [...config.favoriteServers, num];
                     void persistConfig({ ...config, favoriteServers: nextFavs });
                   }}
+                  onSelectSavedNickname={(nick, srvNum) => {
+                    void persistConfig({
+                      ...config,
+                      nickname: nick,
+                      selectedServer: srvNum,
+                    });
+                    showToast(`Выбран ник: ${nick}`);
+                  }}
+                  onLaunchServer={(srv) => void handleLaunchForServer(srv)}
+                  onEnsureSeason={ensureSeason}
                 />
               ) : tab === "mods" ? (
                 <ModsView
@@ -738,6 +868,17 @@ export function App() {
                   onInstallMod={(mod) => void handleInstallMod(mod)}
                   onUninstallMod={(mod) => void handleUninstallMod(mod)}
                 />
+              ) : tab === "monitoring" ? (
+                <MonitoringView
+                  servers={servers}
+                  defaultServerNumber={config.selectedServer}
+                  winterMode={winter}
+                  onNotify={showToast}
+                />
+              ) : tab === "taxes" ? (
+                <TaxCalculatorView winterMode={winter} onNotify={showToast} />
+              ) : tab === "chatlog" ? (
+                <ChatlogView winterMode={winter} onNotify={showToast} />
               ) : (
                 <SettingsView
                   config={config}

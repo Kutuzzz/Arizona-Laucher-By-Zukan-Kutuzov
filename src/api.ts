@@ -4,6 +4,9 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import type {
   ArizonaModItem,
+  ChatlogContent,
+  ChatlogFileInfo,
+  ChatlogSearchHit,
   GameCheckStatus,
   GameUpdateCheckResult,
   GameUpdateInstallResult,
@@ -12,7 +15,14 @@ import type {
   LaunchResult,
   ModActionResult,
   ModInstallProgress,
+  MonitoringSearchRequest,
+  MonitoringSearchResult,
+  MonServerBlock,
   OfficialImportResult,
+  PlaytimeSnapshot,
+  PropertyIdEntry,
+  PropertyIdRequest,
+  SeasonInfo,
   ServerInfo,
 } from "./types";
 
@@ -30,12 +40,19 @@ const PREVIEW_CONFIG: LauncherConfig = {
   gamePath: "C:\\Games\\Arizona launcher",
   nickname: "Zukan_Kutuzov",
   selectedServer: 8,
-  favoriteServers: [],
+  favoriteServers: [1, 8],
   savedLogins: [
     { id: "login-1", nickname: "Zukan_Kutuzov", serverNumber: 8 },
-    { id: "login-2", nickname: "Artem_Torbov", serverNumber: 1 },
+    { id: "login-2", nickname: "Kutuzov_Twink", serverNumber: 8 },
+    { id: "login-3", nickname: "Artem_Torbov", serverNumber: 1 },
   ],
   installedMods: {},
+  serverPlaytimeSecs: {
+    "8": 52_320, // 14ч 32мин
+    "1": 11_700, // 3ч 15мин
+    "10": 4_200, // 1ч 10мин
+  },
+  autoUpdateOnLaunch: false,
   launchParams: {
     memoryMb: 2048,
     widescreen: true,
@@ -55,6 +72,7 @@ const PREVIEW_CONFIG: LauncherConfig = {
     wallpaperId: "mountain-dusk",
     winterMode: false,
     compactMode: false,
+    showSeasonOnHome: true,
   },
 };
 
@@ -141,22 +159,33 @@ const PREVIEW_SERVERS: ServerInfo[] = [
     name: "Red-Rock",
     ip: "185.169.134.61",
     port: 7777,
-    online: 719,
+    online: 918,
     maxPlayers: 1000,
     password: false,
     iconUrl: "",
     isViceCity: false,
   },
   {
-    number: 101,
-    name: "Vice City",
-    ip: "80.66.82.147",
+    number: 9,
+    name: "Yuma",
+    ip: "185.169.134.107",
     port: 7777,
-    online: 571,
-    maxPlayers: 750,
-    password: true,
+    online: 589,
+    maxPlayers: 1000,
+    password: false,
     iconUrl: "",
-    isViceCity: true,
+    isViceCity: false,
+  },
+  {
+    number: 10,
+    name: "Surprise",
+    ip: "185.169.134.109",
+    port: 7777,
+    online: 731,
+    maxPlayers: 1000,
+    password: false,
+    iconUrl: "",
+    isViceCity: false,
   },
 ];
 
@@ -191,36 +220,6 @@ let previewMods: ArizonaModItem[] = [
     totalDownloads: 62087,
     dependencyModsIds: [],
     isTopOfMonth: true,
-    installed: false,
-  },
-  {
-    id: 75,
-    title: "Arizona Helper",
-    author: "MTG MODS",
-    version: "1.9.1",
-    shortDescription: "Универсальный хелпер для игроков Arizona Online с биндером и меню /helper.",
-    description: "Универсальный хелпер для фракций и удобного управления.",
-    category: "script",
-    imageUrl: "",
-    monthDownloads: 1268,
-    totalDownloads: 13667,
-    dependencyModsIds: [1],
-    isTopOfMonth: false,
-    installed: false,
-  },
-  {
-    id: 23,
-    title: "Смена времени и погоды",
-    author: "Cosmo",
-    version: "3",
-    shortDescription: "Скрипт для локальной смены времени (/st) и погоды (/sw) в игре.",
-    description: "Позволяет задать и зафиксировать комфортное время суток и погоду.",
-    category: "script",
-    imageUrl: "",
-    monthDownloads: 1172,
-    totalDownloads: 145268,
-    dependencyModsIds: [1],
-    isTopOfMonth: false,
     installed: false,
   },
 ];
@@ -258,11 +257,6 @@ export async function importOfficialSettings(): Promise<OfficialImportResult> {
     };
   }
   return invoke<OfficialImportResult>("import_official_settings");
-}
-
-export async function getConfigDir(): Promise<string> {
-  if (!isTauriRuntime()) return "C:\\Users\\pavel\\AppData\\Roaming\\Arizona Launcher by Kutuzov";
-  return invoke<string>("get_config_dir");
 }
 
 export async function fetchServers(): Promise<ServerInfo[]> {
@@ -343,12 +337,8 @@ export async function uninstallArizonaMod(params: {
 export async function onModProgress(
   handler: (progress: ModInstallProgress) => void,
 ): Promise<UnlistenFn> {
-  if (!isTauriRuntime()) {
-    return () => {};
-  }
-  return listen<ModInstallProgress>("arizona-mod-progress", (event) => {
-    handler(event.payload);
-  });
+  if (!isTauriRuntime()) return () => {};
+  return listen<ModInstallProgress>("arizona-mod-progress", (event) => handler(event.payload));
 }
 
 export async function checkGameUpdates(): Promise<GameUpdateCheckResult> {
@@ -390,12 +380,233 @@ export async function cancelGameUpdate(): Promise<void> {
 export async function onGameUpdateProgress(
   handler: (progress: GameUpdateProgress) => void,
 ): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<GameUpdateProgress>("game-update-progress", (event) => handler(event.payload));
+}
+
+export async function fetchServerSeason(serverNumber: number): Promise<SeasonInfo> {
   if (!isTauriRuntime()) {
-    return () => {};
+    const map: Record<number, { id: number; label: string }> = {
+      1: { id: 2, label: "Автогонки" },
+      8: { id: 3, label: "По новому" },
+      10: { id: 1, label: "Скорострелы" },
+    };
+    const m = map[serverNumber] ?? { id: 3, label: "По новому" };
+    return { serverNumber, seasonId: m.id, label: m.label };
   }
-  return listen<GameUpdateProgress>("game-update-progress", (event) => {
-    handler(event.payload);
+  return invoke<SeasonInfo>("fetch_server_season", { serverNumber });
+}
+
+export async function pingServer(ip: string, port: number): Promise<number | null> {
+  if (!isTauriRuntime()) {
+    return ip.endsWith(".61") ? 58 : 44;
+  }
+  return invoke<number | null>("ping_server", { ip, port });
+}
+
+export async function getPlaytimeSnapshot(): Promise<PlaytimeSnapshot> {
+  if (!isTauriRuntime()) {
+    return {
+      perServerSecs: previewConfigState.serverPlaytimeSecs,
+      activeServer: null,
+      inGameActive: false,
+    };
+  }
+  return invoke<PlaytimeSnapshot>("get_playtime_snapshot");
+}
+
+export async function onPlaytimeUpdated(
+  handler: (snapshot: PlaytimeSnapshot) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<PlaytimeSnapshot>("playtime-updated", (event) => handler(event.payload));
+}
+
+export async function onTrayLaunchResult(
+  handler: (result: LaunchResult) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<LaunchResult>("tray-launch-result", (event) => handler(event.payload));
+}
+
+export async function searchMonitoring(
+  request: MonitoringSearchRequest,
+): Promise<MonitoringSearchResult> {
+  if (!isTauriRuntime()) {
+    return {
+      criterion: request.criterion,
+      allServers: request.allServers,
+      houses: [
+        {
+          id: 214,
+          apiId: 215,
+          name: "VineWood Mansion",
+          owner: request.nickname || "Zukan_Kutuzov",
+          status: "owned",
+          auStartPrice: 0,
+          auMinBet: 0,
+          auTimeEnd: 0,
+        },
+        {
+          id: 508,
+          apiId: 509,
+          name: "Red-Rock Villa",
+          owner: request.nickname || "Zukan_Kutuzov",
+          status: "owned",
+          auStartPrice: 0,
+          auMinBet: 0,
+          auTimeEnd: 0,
+        },
+      ],
+      businesses: [
+        {
+          id: 42,
+          apiId: 43,
+          name: "Магазин 24/7",
+          owner: request.nickname || "Zukan_Kutuzov",
+          status: "owned",
+          auStartPrice: 0,
+          auMinBet: 0,
+          auTimeEnd: 0,
+        },
+      ],
+      groupedHouses: [],
+      groupedBusinesses: [],
+      serverBlocks: [],
+    };
+  }
+  return invoke<MonitoringSearchResult>("search_monitoring", { request });
+}
+
+export async function fetchSpecialProperties(mode: "state" | "auction"): Promise<MonServerBlock[]> {
+  if (!isTauriRuntime()) {
+    return [
+      {
+        serverNumber: 8,
+        serverLabel: "08 · Red-Rock",
+        houses: [
+          {
+            id: 20,
+            apiId: 21,
+            name: "Nosell",
+            owner: mode === "auction" ? "Kedroviy_Oreh" : "The State",
+            status: mode,
+            auStartPrice: 500_123_123,
+            auMinBet: 100_123,
+            auTimeEnd: Math.floor(Date.now() / 1000) + 7400,
+          },
+        ],
+        businesses: [],
+      },
+    ];
+  }
+  return invoke<MonServerBlock[]>("fetch_special_properties", { mode });
+}
+
+export async function searchPropertyById(request: PropertyIdRequest): Promise<PropertyIdEntry[]> {
+  if (!isTauriRuntime()) {
+    return [
+      {
+        serverNumber: request.serverNumber,
+        serverLabel: "08 · Red-Rock",
+        propType: request.propType,
+        item: {
+          id: request.propId,
+          apiId: request.propId + 1,
+          name: request.propType === "house" ? "VineWood" : "Амуниция/Тир",
+          owner: "Misha_Smail",
+          status: "owned",
+          auStartPrice: 0,
+          auMinBet: 0,
+          auTimeEnd: 0,
+        },
+      },
+    ];
+  }
+  return invoke<PropertyIdEntry[]>("search_property_by_id", { request });
+}
+
+export async function listChatlogFiles(): Promise<ChatlogFileInfo[]> {
+  if (!isTauriRuntime()) {
+    return [
+      {
+        filename: "2026-12-14 02-44-29.txt",
+        displayDate: "14.12.2026 02:44",
+        sizeBytes: 3384,
+        modifiedTs: 1_797_205_469,
+      },
+      {
+        filename: "2026-12-13 23-14-12.txt",
+        displayDate: "13.12.2026 23:14",
+        sizeBytes: 2998,
+        modifiedTs: 1_797_192_852,
+      },
+    ];
+  }
+  return invoke<ChatlogFileInfo[]>("list_chatlog_files");
+}
+
+export async function readChatlogFile(
+  filename: string,
+  query?: string,
+  filter?: string,
+): Promise<ChatlogContent> {
+  if (!isTauriRuntime()) {
+    const sample = [
+      {
+        lineNumber: 1,
+        raw: "[02:44:29] Добро пожаловать на {862626}Arizona Role Play {9999CC}(0.3.7 R3)",
+        clean: "[02:44:29] Добро пожаловать на Arizona Role Play (0.3.7 R3)",
+      },
+      {
+        lineNumber: 5,
+        raw: "[02:44:41] Успешный вход. Приятной игры на сервере",
+        clean: "[02:44:41] Успешный вход. Приятной игры на сервере",
+      },
+      {
+        lineNumber: 12,
+        raw: "[02:45:12] {DFCFCF}[Подсказка] {DC4747}На сервере есть инвентарь, используйте клавишу Y.",
+        clean: "[02:45:12] [Подсказка] На сервере есть инвентарь, используйте клавишу Y.",
+      },
+      {
+        lineNumber: 24,
+        raw: "[02:48:00] {73B461}[PayDay] {FFFFFF}Вы получили зарплату $145,000 и 12 AZ-Coins.",
+        clean: "[02:48:00] [PayDay] Вы получили зарплату $145,000 и 12 AZ-Coins.",
+      },
+    ];
+    return {
+      filename,
+      totalLines: sample.length,
+      matchedLines: sample.length,
+      truncated: false,
+      lines: sample,
+    };
+  }
+  return invoke<ChatlogContent>("read_chatlog_file", {
+    filename,
+    query: query || null,
+    filter: filter || null,
   });
+}
+
+export async function searchAllChatlogs(query: string): Promise<ChatlogSearchHit[]> {
+  if (!isTauriRuntime()) {
+    return [
+      {
+        filename: "2026-12-14 02-44-29.txt",
+        displayDate: "14.12.2026 02:44",
+        lineNumber: 24,
+        raw: "[02:48:00] {73B461}[PayDay] {FFFFFF}Вы получили зарплату $145,000 и 12 AZ-Coins.",
+        clean: "[02:48:00] [PayDay] Вы получили зарплату $145,000 и 12 AZ-Coins.",
+      },
+    ];
+  }
+  return invoke<ChatlogSearchHit[]>("search_all_chatlogs", { query });
+}
+
+export async function openChatlogFolder(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("open_chatlog_folder");
 }
 
 export async function setCompactModeWindow(compact: boolean): Promise<void> {

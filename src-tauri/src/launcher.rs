@@ -170,9 +170,8 @@ pub fn check_game_dir(
     Ok(inspect_game_directory(&path))
 }
 
-#[tauri::command]
-pub async fn start_game(
-    state: tauri::State<'_, AppState>,
+pub async fn launch_game_for_state(
+    state: &AppState,
     nickname: String,
     server_number: u32,
     server_ip: String,
@@ -224,6 +223,8 @@ pub async fn start_game(
         });
     }
 
+    crate::playtime::ensure_moonloader_bridge(&check.game_dir, &state.config_dir);
+
     let args = build_launch_args(&server_ip, server_port, &clean_nick, &launch_params);
     write_samp_registry(&clean_nick, launch_params.memory_mb);
 
@@ -267,6 +268,10 @@ pub async fn start_game(
         }
     }
 
+    if let Ok(mut last_srv) = state.last_launched_server.lock() {
+        *last_srv = Some(server_number);
+    }
+
     {
         let mut guard = state
             .config
@@ -282,6 +287,17 @@ pub async fn start_game(
         message: format!("Игра запущена для {clean_nick}"),
         pid: Some(pid),
     })
+}
+
+#[tauri::command]
+pub async fn start_game(
+    state: tauri::State<'_, AppState>,
+    nickname: String,
+    server_number: u32,
+    server_ip: String,
+    server_port: u16,
+) -> Result<LaunchResult, String> {
+    launch_game_for_state(&state, nickname, server_number, server_ip, server_port).await
 }
 
 #[tauri::command]

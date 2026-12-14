@@ -89,7 +89,7 @@ export function SettingsView({
       <div className="panel-header">
         <div>
           <h2 className="panel-title">Настройки лаунчера</h2>
-          <p className="panel-subtitle">Arizona Launcher by Kutuzov · v1.2.0</p>
+          <p className="panel-subtitle">Arizona Launcher by Kutuzov · v1.3.0</p>
         </div>
       </div>
 
@@ -130,6 +130,117 @@ export function SettingsView({
           </div>
 
           <div className="settings-section">
+            <span className="section-heading">Фон лаунчера</span>
+
+            <div className="wallpaper-grid-compact">
+              {WALLPAPER_PRESETS.map((wp) => {
+                const active = config.appearance.wallpaperId === wp.id;
+                return (
+                  <button
+                    key={wp.id}
+                    type="button"
+                    className={`wp-thumb-compact ${active ? "selected" : ""}`}
+                    style={{ backgroundImage: `url('${wp.url}')` }}
+                    title={wp.label}
+                    onClick={() =>
+                      onUpdateConfig({
+                        ...config,
+                        appearance: { ...config.appearance, wallpaperId: wp.id },
+                      })
+                    }
+                  >
+                    <span>{wp.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="settings-section">
+            <span className="section-heading">Режим интерфейса</span>
+            <div className="toggle-grid">
+              <div className="toggle-row">
+                <div>
+                  <div style={{ fontWeight: 500 }}>Компактный режим</div>
+                  <div style={{ fontSize: 11.5, color: "var(--text-secondary)", marginTop: 2 }}>
+                    Небольшое окно быстрого запуска
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className={`switch-btn ${config.appearance.compactMode ? "on" : ""}`}
+                  onClick={() => onToggleCompactMode(!config.appearance.compactMode)}
+                >
+                  <span className="switch-knob" />
+                </button>
+              </div>
+
+              <div className="toggle-row">
+                <div>
+                  <div style={{ fontWeight: 500 }}>Сезон ловли на главном экране</div>
+                  <div style={{ fontSize: 11.5, color: "var(--text-secondary)", marginTop: 2 }}>
+                    Показывать текущий сезон под названием сервера
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className={`switch-btn ${config.appearance.showSeasonOnHome ? "on" : ""}`}
+                  onClick={() =>
+                    onUpdateConfig({
+                      ...config,
+                      appearance: {
+                        ...config.appearance,
+                        showSeasonOnHome: !config.appearance.showSeasonOnHome,
+                      },
+                    })
+                  }
+                >
+                  <span className="switch-knob" />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="settings-section">
+            <span className="section-heading">Параметры запуска gta_sa.exe</span>
+
+            <div>
+              <div className="dock-field-label">Выделение памяти (RAM)</div>
+              <div className="filter-group" style={{ marginTop: 4 }}>
+                {MEMORY_OPTIONS.map((mb) => (
+                  <button
+                    key={mb}
+                    type="button"
+                    className={`btn-ghost tabular ${config.launchParams.memoryMb === mb ? "active" : ""}`}
+                    style={{ flex: 1, justifyContent: "center" }}
+                    onClick={() => updateLaunchParam("memoryMb", mb)}
+                  >
+                    {mb} МБ
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="toggle-grid">
+              {LAUNCH_FLAG_ITEMS.map((item) => {
+                const enabled = Boolean(config.launchParams[item.key]);
+                return (
+                  <div key={item.key} className="toggle-row">
+                    <span>{item.label}</span>
+                    <button
+                      type="button"
+                      className={`switch-btn ${enabled ? "on" : ""}`}
+                      onClick={() => updateLaunchParam(item.key, !enabled as never)}
+                    >
+                      <span className="switch-knob" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="settings-section">
             <div className="update-head-row">
               <div>
                 <span className="section-heading">Обновление игры</span>
@@ -141,7 +252,7 @@ export function SettingsView({
                       : updateCheck === null
                         ? "Проверка и установка официальных обновлений клиента Arizona RP"
                         : updateCheck.upToDate
-                          ? `Установлена актуальная версия (проверено ${updateCheck.totalManifestFiles} файлов)`
+                          ? "Установлена актуальная версия игры"
                           : `Доступно обновление: ${updateCheck.filesToDownload} файлов (${formatBytes(updateCheck.downloadBytes)})`}
                 </p>
               </div>
@@ -167,6 +278,29 @@ export function SettingsView({
                   </>
                 )}
               </div>
+            </div>
+
+            <div className="toggle-row">
+              <div>
+                <div style={{ fontWeight: 500 }}>
+                  Автоматически проверять и догружать при запуске
+                </div>
+                <div style={{ fontSize: 11.5, color: "var(--text-secondary)", marginTop: 2 }}>
+                  При старте лаунчера проверять файлы игры и автоматически скачивать недостающие
+                </div>
+              </div>
+              <button
+                type="button"
+                className={`switch-btn ${config.autoUpdateOnLaunch ? "on" : ""}`}
+                onClick={() =>
+                  onUpdateConfig({
+                    ...config,
+                    autoUpdateOnLaunch: !config.autoUpdateOnLaunch,
+                  })
+                }
+              >
+                <span className="switch-knob" />
+              </button>
             </div>
 
             {updateBusy !== "idle" && updateProgress && (
@@ -212,91 +346,6 @@ export function SettingsView({
                   )}
                 </div>
               )}
-          </div>
-
-          <div className="settings-section">
-            <span className="section-heading">Фон лаунчера</span>
-
-            <div className="wallpaper-grid-compact">
-              {WALLPAPER_PRESETS.map((wp) => {
-                const active = config.appearance.wallpaperId === wp.id;
-                return (
-                  <button
-                    key={wp.id}
-                    type="button"
-                    className={`wp-thumb-compact ${active ? "selected" : ""}`}
-                    style={{ backgroundImage: `url('${wp.url}')` }}
-                    title={wp.label}
-                    onClick={() =>
-                      onUpdateConfig({
-                        ...config,
-                        appearance: { ...config.appearance, wallpaperId: wp.id },
-                      })
-                    }
-                  >
-                    <span>{wp.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="settings-section">
-            <span className="section-heading">Режим интерфейса</span>
-            <div className="toggle-row">
-              <div>
-                <div style={{ fontWeight: 500 }}>Компактный минималистичный режим</div>
-                <div style={{ fontSize: 11.5, color: "var(--text-secondary)", marginTop: 2 }}>
-                  Небольшое окно быстрого запуска с ником, сервером и основными флагами
-                </div>
-              </div>
-              <button
-                type="button"
-                className={`switch-btn ${config.appearance.compactMode ? "on" : ""}`}
-                onClick={() => onToggleCompactMode(!config.appearance.compactMode)}
-              >
-                <span className="switch-knob" />
-              </button>
-            </div>
-          </div>
-
-          <div className="settings-section">
-            <span className="section-heading">Параметры запуска gta_sa.exe</span>
-
-            <div>
-              <div className="dock-field-label">Выделение памяти (RAM)</div>
-              <div className="filter-group" style={{ marginTop: 4 }}>
-                {MEMORY_OPTIONS.map((mb) => (
-                  <button
-                    key={mb}
-                    type="button"
-                    className={`btn-ghost tabular ${config.launchParams.memoryMb === mb ? "active" : ""}`}
-                    style={{ flex: 1, justifyContent: "center" }}
-                    onClick={() => updateLaunchParam("memoryMb", mb)}
-                  >
-                    {mb} МБ
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="toggle-grid">
-              {LAUNCH_FLAG_ITEMS.map((item) => {
-                const enabled = Boolean(config.launchParams[item.key]);
-                return (
-                  <div key={item.key} className="toggle-row">
-                    <span>{item.label}</span>
-                    <button
-                      type="button"
-                      className={`switch-btn ${enabled ? "on" : ""}`}
-                      onClick={() => updateLaunchParam(item.key, !enabled as never)}
-                    >
-                      <span className="switch-knob" />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
           </div>
         </div>
       </div>

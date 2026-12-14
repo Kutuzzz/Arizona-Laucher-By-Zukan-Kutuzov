@@ -1,15 +1,22 @@
+mod chatlog;
 mod config;
 mod game_update;
 mod launcher;
 mod mods;
+mod monitoring;
+mod ping;
+mod playtime;
 mod servers;
 
 use config::AppState;
+use monitoring::ARIZONA_SERVERS_STATIC;
 use tauri::{
-    menu::{Menu, MenuItem},
+    menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    LogicalSize, Manager, Size,
+    Emitter, LogicalSize, Manager, Size,
 };
+
+const TRAY_ID: &str = "main-tray";
 
 fn apply_window_mode(window: &tauri::WebviewWindow, compact: bool) {
     let _ = window.unmaximize();
@@ -28,12 +35,94 @@ fn set_compact_mode(window: tauri::WebviewWindow, compact: bool) {
     apply_window_mode(&window, compact);
 }
 
+fn resolve_server_ip_and_name(server_number: u32) -> (String, String) {
+    if server_number == 101 {
+        return ("80.66.82.147".to_string(), "VC · Vice City".to_string());
+    }
+    if let Some((_, name, ip)) = ARIZONA_SERVERS_STATIC
+        .iter()
+        .find(|(num, _, _)| *num == server_number)
+    {
+        return ((*ip).to_string(), format!("{server_number:02} · {name}"));
+    }
+    (String::new(), format!("#{server_number:02}"))
+}
+
+fn build_tray_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let menu = Menu::new(app)?;
+    let open_item = MenuItem::with_id(app, "open", "Открыть лаунчер", true, None::<&str>)?;
+    menu.append(&open_item)?;
+
+    let saved_logins = app
+        .state::<AppState>()
+        .config
+        .lock()
+        .map(|c| c.saved_logins.clone())
+        .unwrap_or_default();
+
+    if !saved_logins.is_empty() {
+        let sep1 = PredefinedMenuItem::separator(app)?;
+        menu.append(&sep1)?;
+
+        for (idx, entry) in saved_logins.iter().take(10).enumerate() {
+            let (_, srv_label) = resolve_server_ip_and_name(entry.server_number);
+            let label = format!("▶ {} · {}", entry.nickname, srv_label);
+            let item = MenuItem::with_id(app, format!("quick:{idx}"), label, true, None::<&str>)?;
+            menu.append(&item)?;
+        }
+    }
+
+    let sep2 = PredefinedMenuItem::separator(app)?;
+    let hide_item = MenuItem::with_id(app, "hide", "Свернуть в трей", true, None::<&str>)?;
+    let quit_item = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
+    menu.append(&sep2)?;
+    menu.append(&hide_item)?;
+    menu.append(&quit_item)?;
+    Ok(menu)
+}
+
+pub fn rebuild_tray_menu(app: &tauri::AppHandle) {
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        if let Ok(menu) = build_tray_menu(app) {
+            let _ = tray.set_menu(Some(menu));
+        }
+    }
+}
+
 fn restore_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
     }
+}
+
+fn handle_tray_quick_launch(app: &tauri::AppHandle, idx: usize) {
+    let entry = app
+        .state::<AppState>()
+        .config
+        .lock()
+        .ok()
+        .and_then(|c| c.saved_logins.get(idx).cloned());
+
+    let Some(login) = entry else {
+        return;
+    };
+    let (ip, _) = resolve_server_ip_and_name(login.server_number);
+    if ip.is_empty() {
+        return;
+    }
+
+    let app_handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let state = app_handle.state::<AppState>();
+        if let Ok(res) =
+            launcher::launch_game_for_state(&state, login.nickname, login.server_number, ip, 7777)
+                .await
+        {
+            let _ = app_handle.emit("tray-launch-result", res);
+        }
+    });
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -46,24 +135,30 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
         .setup(|app| {
-            let open_item = MenuItem::with_id(app, "open", "Открыть лаунчер", true, None::<&str>)?;
-            let hide_item = MenuItem::with_id(app, "hide", "Свернуть в трей", true, None::<&str>)?;
-            let quit_item = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open_item, &hide_item, &quit_item])?;
+            let menu = build_tray_menu(app.handle())?;
 
-            let mut tray_builder = TrayIconBuilder::new()
+            let mut tray_builder = TrayIconBuilder::with_id(TRAY_ID)
                 .menu(&menu)
                 .tooltip("Arizona Launcher by Kutuzov")
                 .show_menu_on_left_click(false)
-                .on_menu_event(|app, event| match event.id().as_ref() {
-                    "open" => restore_main_window(app),
-                    "hide" => {
-                        if let Some(win) = app.get_webview_window("main") {
-                            let _ = win.hide();
+                .on_menu_event(|app, event| {
+                    let id = event.id().as_ref();
+                    if let Some(rest) = id.strip_prefix("quick:") {
+                        if let Ok(idx) = rest.parse::<usize>() {
+                            handle_tray_quick_launch(app, idx);
                         }
+                        return;
                     }
-                    "quit" => app.exit(0),
-                    _ => {}
+                    match id {
+                        "open" => restore_main_window(app),
+                        "hide" => {
+                            if let Some(win) = app.get_webview_window("main") {
+                                let _ = win.hide();
+                            }
+                        }
+                        "quit" => app.exit(0),
+                        _ => {}
+                    }
                 })
                 .on_tray_icon_event(|tray, event| {
                     if let TrayIconEvent::Click {
@@ -81,12 +176,21 @@ pub fn run() {
             }
             let _ = tray_builder.build(app)?;
 
-            let start_compact = app
-                .state::<AppState>()
-                .config
-                .lock()
-                .map(|c| c.appearance.compact_mode)
-                .unwrap_or(false);
+            let (start_compact, game_path, config_dir) = {
+                let state = app.state::<AppState>();
+                let cfg = state.config.lock().ok();
+                (
+                    cfg.as_ref().is_some_and(|c| c.appearance.compact_mode),
+                    cfg.as_ref()
+                        .map(|c| c.game_path.clone())
+                        .unwrap_or_default(),
+                    state.config_dir.clone(),
+                )
+            };
+
+            playtime::ensure_moonloader_bridge(&game_path, &config_dir);
+            playtime::spawn_playtime_monitor(app.handle().clone());
+
             if start_compact {
                 if let Some(win) = app.get_webview_window("main") {
                     apply_window_mode(&win, true);
@@ -111,6 +215,16 @@ pub fn run() {
             game_update::check_game_updates,
             game_update::install_game_updates,
             game_update::cancel_game_update,
+            monitoring::fetch_server_season,
+            monitoring::search_monitoring,
+            monitoring::fetch_special_properties,
+            monitoring::search_property_by_id,
+            ping::ping_server,
+            chatlog::list_chatlog_files,
+            chatlog::read_chatlog_file,
+            chatlog::search_all_chatlogs,
+            chatlog::open_chatlog_folder,
+            playtime::get_playtime_snapshot,
             set_compact_mode,
         ])
         .run(tauri::generate_context!())

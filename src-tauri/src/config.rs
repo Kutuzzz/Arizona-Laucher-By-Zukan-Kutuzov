@@ -100,6 +100,8 @@ pub struct AppearanceConfig {
     pub winter_mode: bool,
     #[serde(default)]
     pub compact_mode: bool,
+    #[serde(default = "default_true")]
+    pub show_season_on_home: bool,
 }
 
 fn default_wallpaper_id() -> String {
@@ -112,6 +114,7 @@ impl Default for AppearanceConfig {
             wallpaper_id: default_wallpaper_id(),
             winter_mode: false,
             compact_mode: false,
+            show_season_on_home: true,
         }
     }
 }
@@ -132,6 +135,10 @@ pub struct LauncherConfig {
     #[serde(default)]
     pub installed_mods: HashMap<String, InstalledModRecord>,
     #[serde(default)]
+    pub server_playtime_secs: HashMap<u32, u64>,
+    #[serde(default)]
+    pub auto_update_on_launch: bool,
+    #[serde(default)]
     pub launch_params: LaunchParams,
     #[serde(default)]
     pub appearance: AppearanceConfig,
@@ -150,6 +157,8 @@ impl Default for LauncherConfig {
             favorite_servers: Vec::new(),
             saved_logins: Vec::new(),
             installed_mods: HashMap::new(),
+            server_playtime_secs: HashMap::new(),
+            auto_update_on_launch: false,
             launch_params: LaunchParams::default(),
             appearance: AppearanceConfig::default(),
         }
@@ -178,6 +187,8 @@ pub struct AppState {
     pub config_dir: PathBuf,
     pub config_path: PathBuf,
     pub update_cancel: Arc<AtomicBool>,
+    pub last_launched_server: Mutex<Option<u32>>,
+    pub active_playing_server: Mutex<Option<u32>>,
 }
 
 impl AppState {
@@ -218,6 +229,8 @@ impl AppState {
             config_dir,
             config_path,
             update_cancel: Arc::new(AtomicBool::new(false)),
+            last_launched_server: Mutex::new(None),
+            active_playing_server: Mutex::new(None),
         }
     }
 }
@@ -398,22 +411,39 @@ pub fn get_config(state: tauri::State<'_, AppState>) -> Result<LauncherConfig, S
 
 #[tauri::command]
 pub fn save_config(
+    app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     mut config: LauncherConfig,
 ) -> Result<LauncherConfig, String> {
     config.game_path = normalize_game_dir(&config.game_path);
     config.launch_params.memory_mb = config.launch_params.memory_mb.clamp(512, 8192);
 
-    let mut guard = state
-        .config
-        .lock()
-        .map_err(|_| "Ошибка блокировки конфига".to_string())?;
-    // Preserve installed_mods updated by backend mod installer
-    if config.installed_mods.is_empty() && !guard.installed_mods.is_empty() {
-        config.installed_mods = guard.installed_mods.clone();
+    let saved_logins_changed = {
+        let mut guard = state
+            .config
+            .lock()
+            .map_err(|_| "Ошибка блокировки конфига".to_string())?;
+        // Preserve installed_mods updated by backend mod installer
+        if config.installed_mods.is_empty() && !guard.installed_mods.is_empty() {
+            config.installed_mods = guard.installed_mods.clone();
+        }
+        // Preserve accumulated playtime tracked in background
+        for (&srv, &secs) in &guard.server_playtime_secs {
+            let entry = config.server_playtime_secs.entry(srv).or_insert(0);
+            if secs > *entry {
+                *entry = secs;
+            }
+        }
+        let changed = guard.saved_logins != config.saved_logins;
+        save_config_atomic(&state.config_path, &config)?;
+        *guard = config.clone();
+        changed
+    };
+
+    crate::playtime::ensure_moonloader_bridge(&config.game_path, &state.config_dir);
+    if saved_logins_changed {
+        crate::rebuild_tray_menu(&app);
     }
-    save_config_atomic(&state.config_path, &config)?;
-    *guard = config.clone();
     Ok(config)
 }
 
@@ -508,6 +538,7 @@ mod tests {
                 wallpaper_id: "katana-black".to_string(),
                 winter_mode: true,
                 compact_mode: true,
+                show_season_on_home: false,
             },
             ..Default::default()
         };

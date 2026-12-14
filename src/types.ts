@@ -1,4 +1,4 @@
-export type TabId = "launch" | "servers" | "mods" | "settings";
+export type TabId = "launch" | "servers" | "mods" | "monitoring" | "taxes" | "chatlog" | "settings";
 
 export interface SavedLogin {
   id: string;
@@ -33,6 +33,7 @@ export interface AppearanceConfig {
   wallpaperId: string;
   winterMode: boolean;
   compactMode: boolean;
+  showSeasonOnHome: boolean;
 }
 
 export interface LauncherConfig {
@@ -42,6 +43,8 @@ export interface LauncherConfig {
   favoriteServers: number[];
   savedLogins: SavedLogin[];
   installedMods: Record<string, InstalledModRecord>;
+  serverPlaytimeSecs: Record<string, number>;
+  autoUpdateOnLaunch: boolean;
   launchParams: LaunchParams;
   appearance: AppearanceConfig;
 }
@@ -147,4 +150,107 @@ export interface GameUpdateProgress {
   bytesTotal: number;
   currentFile: string;
   speedBps: number;
+}
+
+export interface SeasonInfo {
+  serverNumber: number;
+  seasonId: number | null;
+  label: string;
+}
+
+export interface PlaytimeSnapshot {
+  perServerSecs: Record<string, number>;
+  activeServer: number | null;
+  inGameActive: boolean;
+}
+
+export interface MonPropItem {
+  id: number;
+  apiId: number;
+  name: string;
+  owner: string;
+  status: string;
+  auStartPrice: number;
+  auMinBet: number;
+  auTimeEnd: number;
+}
+
+export interface MonOwnerGroup {
+  owner: string;
+  items: MonPropItem[];
+}
+
+export interface MonServerBlock {
+  serverNumber: number;
+  serverLabel: string;
+  houses: MonPropItem[];
+  businesses: MonPropItem[];
+}
+
+export interface MonitoringSearchRequest {
+  serverNumber: number;
+  propType: "all" | "house" | "business";
+  criterion: "owner" | "range" | "count" | "all";
+  nickname: string;
+  allServers: boolean;
+  rangeFrom: number;
+  rangeTo: number;
+  countTarget: number;
+  countUseRange: boolean;
+  countRangeFrom: number;
+  countRangeTo: number;
+  countExact: boolean;
+}
+
+export interface MonitoringSearchResult {
+  criterion: string;
+  allServers: boolean;
+  houses: MonPropItem[];
+  businesses: MonPropItem[];
+  groupedHouses: MonOwnerGroup[];
+  groupedBusinesses: MonOwnerGroup[];
+  serverBlocks: MonServerBlock[];
+}
+
+export interface PropertyIdRequest {
+  propType: "house" | "business";
+  propId: number;
+  serverNumber: number;
+  allServers: boolean;
+}
+
+export interface PropertyIdEntry {
+  serverNumber: number;
+  serverLabel: string;
+  propType: string;
+  item: MonPropItem;
+}
+
+export interface ChatlogFileInfo {
+  filename: string;
+  displayDate: string;
+  sizeBytes: number;
+  modifiedTs: number;
+}
+
+export interface ChatlogLine {
+  lineNumber: number;
+  raw: string;
+  clean: string;
+}
+
+export interface ChatlogContent {
+  filename: string;
+  totalLines: number;
+  matchedLines: number;
+  truncated: boolean;
+  lines: ChatlogLine[];
+}
+
+export interface ChatlogSearchHit {
+  filename: string;
+  displayDate: string;
+  lineNumber: number;
+  raw: string;
+  clean: string;
 }

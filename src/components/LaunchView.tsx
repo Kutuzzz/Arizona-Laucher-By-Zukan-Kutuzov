@@ -1,12 +1,14 @@
 import { Check, ChevronDown, Loader2, Play, Plus } from "lucide-react";
 import type { ReactNode } from "react";
-import type { LauncherConfig, ServerInfo } from "../types";
+import type { LauncherConfig, SeasonInfo, ServerInfo } from "../types";
 import { CapsuleFrostDecor, MiniSnowCap, PillFrostOverlay } from "./FrostDecor";
 
 interface LaunchViewProps {
   config: LauncherConfig;
   servers: ServerInfo[];
   selectedServer: ServerInfo | null;
+  season: SeasonInfo | null;
+  showSeasonOnHome: boolean;
   gtaRunning: boolean;
   launching: boolean;
   savedMenuOpen: boolean;
@@ -23,10 +25,29 @@ function formatServerNum(num: number): string {
   return num < 10 ? `0${num}` : String(num);
 }
 
+export function seasonAccentColor(seasonId: number | null): string {
+  switch (seasonId) {
+    case 0:
+      return "#a8b4c4";
+    case 1:
+      return "#f87171";
+    case 2:
+      return "#38bdf8";
+    case 3:
+      return "#4ade80";
+    case 4:
+      return "#fbbf24";
+    default:
+      return "#94a3b8";
+  }
+}
+
 export function LaunchView({
   config,
   servers,
   selectedServer,
+  season,
+  showSeasonOnHome,
   gtaRunning,
   launching,
   savedMenuOpen,
@@ -79,6 +100,17 @@ export function LaunchView({
         </div>
 
         <h1 className="hero-title">{srvName}</h1>
+
+        {showSeasonOnHome && season && season.seasonId !== null && (
+          <div className={`hero-season-pill ${winter ? "frosted" : ""}`}>
+            <span
+              className="season-dot"
+              style={{ background: seasonAccentColor(season.seasonId) }}
+            />
+            <span className="hero-season-label">Сезон ловли:</span>
+            <strong style={{ color: seasonAccentColor(season.seasonId) }}>{season.label}</strong>
+          </div>
+        )}
       </section>
 
       <div className="bottom-zone">
