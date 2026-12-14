@@ -79,12 +79,6 @@ export function LaunchView({
         </div>
 
         <h1 className="hero-title">{srvName}</h1>
-
-        <p className="hero-sub">
-          {gtaRunning
-            ? "Клиент GTA San Andreas сейчас запущен."
-            : "Чистый строгий клиент для быстрого входа на Arizona RP."}
-        </p>
       </section>
 
       <div className="bottom-zone">

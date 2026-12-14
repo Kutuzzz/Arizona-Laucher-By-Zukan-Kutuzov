@@ -5,6 +5,9 @@ import { open } from "@tauri-apps/plugin-dialog";
 import type {
   ArizonaModItem,
   GameCheckStatus,
+  GameUpdateCheckResult,
+  GameUpdateInstallResult,
+  GameUpdateProgress,
   LauncherConfig,
   LaunchResult,
   ModActionResult,
@@ -51,6 +54,7 @@ const PREVIEW_CONFIG: LauncherConfig = {
   appearance: {
     wallpaperId: "mountain-dusk",
     winterMode: false,
+    compactMode: false,
   },
 };
 
@@ -345,6 +349,58 @@ export async function onModProgress(
   return listen<ModInstallProgress>("arizona-mod-progress", (event) => {
     handler(event.payload);
   });
+}
+
+export async function checkGameUpdates(): Promise<GameUpdateCheckResult> {
+  if (!isTauriRuntime()) {
+    return {
+      upToDate: false,
+      totalManifestFiles: 1842,
+      okFiles: 1839,
+      filesToDownload: 3,
+      downloadBytes: 48_750_000,
+      filesToDelete: 0,
+      dateFixCount: 1,
+      cdnUsed: "https://pc.az-ins.com/release",
+      sampleFiles: ["arizona.asi", "models/arizona_items.img", "cef/assets/hud.pak"],
+    };
+  }
+  return invoke<GameUpdateCheckResult>("check_game_updates");
+}
+
+export async function installGameUpdates(): Promise<GameUpdateInstallResult> {
+  if (!isTauriRuntime()) {
+    return {
+      success: true,
+      message: "Обновление завершено: скачано 3 файлов (46.5 МБ)",
+      downloadedFiles: 3,
+      downloadedBytes: 48_750_000,
+      deletedFiles: 0,
+      fixedDates: 1,
+    };
+  }
+  return invoke<GameUpdateInstallResult>("install_game_updates");
+}
+
+export async function cancelGameUpdate(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("cancel_game_update");
+}
+
+export async function onGameUpdateProgress(
+  handler: (progress: GameUpdateProgress) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<GameUpdateProgress>("game-update-progress", (event) => {
+    handler(event.payload);
+  });
+}
+
+export async function setCompactModeWindow(compact: boolean): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("set_compact_mode", { compact });
 }
 
 export async function pickGameDirectory(): Promise<string | null> {

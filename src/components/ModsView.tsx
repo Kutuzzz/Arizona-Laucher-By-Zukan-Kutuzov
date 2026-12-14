@@ -1,18 +1,29 @@
-import { Check, Download, Loader2, Package, RefreshCw, Trash2 } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronUp,
+  Download,
+  Loader2,
+  Package,
+  RefreshCw,
+  RotateCcw,
+  Trash2,
+} from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ArizonaModItem, ModInstallProgress } from "../types";
+import { PanelFrostDecor } from "./FrostDecor";
 
 interface ModsViewProps {
   mods: ArizonaModItem[];
   loading: boolean;
   busyModId: number | null;
   progress: ModInstallProgress | null;
+  winterMode: boolean;
   onRefresh: () => void;
   onInstallMod: (mod: ArizonaModItem) => void;
   onUninstallMod: (mod: ArizonaModItem) => void;
 }
 
-type ModFilter = "all" | "top" | "installed";
+type ModFilter = "all" | "installed";
 
 function formatDownloads(n: number): string {
   if (n >= 1000) return `${(n / 1000).toFixed(1)}K`;
@@ -24,22 +35,25 @@ export function ModsView({
   loading,
   busyModId,
   progress,
+  winterMode,
   onRefresh,
   onInstallMod,
   onUninstallMod,
 }: ModsViewProps) {
   const [filter, setFilter] = useState<ModFilter>("all");
+  const [expandedId, setExpandedId] = useState<number | null>(null);
 
   const filtered = useMemo(() => {
-    return mods.filter((m) => {
-      if (filter === "top" && !m.isTopOfMonth) return false;
-      if (filter === "installed" && !m.installed) return false;
-      return true;
-    });
+    if (filter === "installed") {
+      return mods.filter((m) => m.installed);
+    }
+    return mods;
   }, [mods, filter]);
 
   return (
-    <section className="panel-surface">
+    <section className={`panel-surface ${winterMode ? "frosted" : ""}`}>
+      <PanelFrostDecor active={winterMode} variant="panel" />
+
       <div className="panel-header">
         <div>
           <h2 className="panel-title">Моды Arizona RP</h2>
@@ -55,13 +69,6 @@ export function ModsView({
             onClick={() => setFilter("all")}
           >
             Все
-          </button>
-          <button
-            type="button"
-            className={`btn-ghost ${filter === "top" ? "active" : ""}`}
-            onClick={() => setFilter("top")}
-          >
-            Топ месяца
           </button>
           <button
             type="button"
@@ -89,98 +96,128 @@ export function ModsView({
             <span>
               {filter === "installed"
                 ? "Установленных модов из каталога пока нет."
-                : "Моды по заданному фильтру не найдены."}
+                : "Каталог модов пуст."}
             </span>
           </div>
         ) : (
-          <div className="mods-grid">
+          <div className="mods-list">
             {filtered.map((mod) => {
               const isBusy = busyModId === mod.id;
+              const isExpanded = expandedId === mod.id;
               const modProg = isBusy && progress?.modId === mod.id ? progress : null;
               const pct =
                 modProg && modProg.filesTotal > 0
                   ? Math.round((modProg.filesDone / modProg.filesTotal) * 100)
                   : 0;
+              const hasFullDesc =
+                Boolean(mod.description) && mod.description.trim() !== mod.shortDescription.trim();
 
               return (
-                <article key={mod.id} className={`mod-card ${mod.installed ? "installed" : ""}`}>
-                  <div className="mod-card-head">
-                    <div className="mod-thumb">
-                      {mod.imageUrl ? (
-                        <img
-                          src={mod.imageUrl}
-                          alt=""
-                          loading="lazy"
-                          onError={(e) => {
-                            e.currentTarget.style.display = "none";
-                          }}
-                        />
-                      ) : (
-                        <Package size={22} style={{ color: "var(--text-muted)" }} />
-                      )}
-                    </div>
-
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <div className="mod-title-row">
-                        <span className="mod-title">{mod.title}</span>
-                        {mod.version && <span className="ext-pill">v{mod.version}</span>}
+                <article
+                  key={mod.id}
+                  className={`mod-wide-card ${mod.installed ? "installed" : ""}`}
+                >
+                  <div className="mod-wide-media">
+                    {mod.imageUrl ? (
+                      <img
+                        src={mod.imageUrl}
+                        alt={mod.title}
+                        loading="lazy"
+                        onError={(e) => {
+                          e.currentTarget.style.display = "none";
+                        }}
+                      />
+                    ) : (
+                      <div className="mod-wide-placeholder">
+                        <Package size={36} strokeWidth={1.5} />
+                        <span>{mod.title}</span>
                       </div>
-                      <div className="mod-author tabular">
-                        {mod.author} · ↓ {formatDownloads(mod.totalDownloads)}
-                      </div>
-                    </div>
+                    )}
                   </div>
 
-                  <p className="mod-desc">{mod.shortDescription || mod.description}</p>
-
-                  {isBusy && modProg && (
-                    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                      <div className="bar-track">
-                        <div className="bar-fill" style={{ width: `${pct}%` }} />
+                  <div className="mod-wide-body">
+                    <div className="mod-wide-top">
+                      <div className="mod-title-row">
+                        <h3 className="mod-wide-title">{mod.title}</h3>
+                        {mod.version && <span className="ext-pill">v{mod.version}</span>}
                       </div>
-                      <span
-                        className="tabular"
-                        style={{ fontSize: 11, color: "var(--text-muted)" }}
-                      >
-                        Загрузка файлов: {modProg.filesDone} / {modProg.filesTotal}
-                      </span>
-                    </div>
-                  )}
 
-                  <div className="mod-card-foot">
-                    <span className="mod-status-label">
+                      <div className="mod-wide-meta-row">
+                        <span className="mod-wide-author tabular">
+                          <span className="mod-meta-label">АВТОР:</span> {mod.author}
+                          <span className="mod-meta-sep">·</span>↓{" "}
+                          {formatDownloads(mod.totalDownloads)}
+                        </span>
+
+                        {hasFullDesc && (
+                          <button
+                            type="button"
+                            className="mod-details-btn"
+                            onClick={() => setExpandedId(isExpanded ? null : mod.id)}
+                          >
+                            <span>{isExpanded ? "Свернуть" : "Подробнее"}</span>
+                            {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                          </button>
+                        )}
+                      </div>
+
+                      <p className={`mod-wide-desc ${isExpanded ? "expanded" : ""}`}>
+                        {isExpanded
+                          ? mod.description || mod.shortDescription
+                          : mod.shortDescription || mod.description}
+                      </p>
+                    </div>
+
+                    {isBusy && modProg && (
+                      <div className="mod-wide-progress">
+                        <div className="bar-track">
+                          <div className="bar-fill" style={{ width: `${pct}%` }} />
+                        </div>
+                        <span className="tabular">
+                          Загрузка файлов: {modProg.filesDone} / {modProg.filesTotal} ({pct}%)
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="mod-wide-actions">
                       {mod.installed ? (
                         <>
-                          <Check size={13} style={{ color: "var(--ok)" }} /> Установлен
+                          <button
+                            type="button"
+                            className="btn-reinstall"
+                            disabled={busyModId !== null}
+                            onClick={() => onInstallMod(mod)}
+                          >
+                            {isBusy ? (
+                              <Loader2 size={14} className="spin" />
+                            ) : (
+                              <RotateCcw size={14} />
+                            )}
+                            <span>Переустановить</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-danger-icon"
+                            title="Удалить мод"
+                            aria-label="Удалить мод"
+                            disabled={busyModId !== null}
+                            onClick={() => onUninstallMod(mod)}
+                          >
+                            <Trash2 size={15} />
+                          </button>
                         </>
-                      ) : mod.isTopOfMonth ? (
-                        "Топ месяца"
                       ) : (
-                        "Официальный каталог"
+                        <button
+                          type="button"
+                          className="btn-install-mod"
+                          disabled={busyModId !== null}
+                          onClick={() => onInstallMod(mod)}
+                        >
+                          {isBusy ? <Loader2 size={14} className="spin" /> : <Download size={14} />}
+                          <span>Установить</span>
+                        </button>
                       )}
-                    </span>
-
-                    {mod.installed ? (
-                      <button
-                        type="button"
-                        className="btn-ghost"
-                        disabled={busyModId !== null}
-                        onClick={() => onUninstallMod(mod)}
-                      >
-                        {isBusy ? <Loader2 size={13} className="spin" /> : <Trash2 size={13} />}
-                        <span>Удалить</span>
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn-accent-sm"
-                        disabled={busyModId !== null}
-                        onClick={() => onInstallMod(mod)}
-                      >
-                        {isBusy ? <Loader2 size={13} className="spin" /> : <Download size={13} />}
-                        <span>Установить</span>
-                      </button>
-                    )}
+                    </div>
                   </div>
                 </article>
               );

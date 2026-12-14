@@ -1,22 +1,26 @@
 import { AlertCircle, CheckCircle2, Snowflake, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  cancelGameUpdate,
   checkGameDir,
+  checkGameUpdates,
   fetchArizonaMods,
   fetchServers,
   getConfig,
-  getConfigDir,
-  importOfficialSettings,
   installArizonaMod,
+  installGameUpdates,
   isGtaRunning,
+  onGameUpdateProgress,
   onModProgress,
   openFolder,
   pickGameDirectory,
   saveConfig,
+  setCompactModeWindow,
   startGame,
   uninstallArizonaMod,
 } from "./api";
-import { MiniSnowCap, PillFrostOverlay } from "./components/FrostDecor";
+import { CompactView } from "./components/CompactView";
+import { MiniSnowCap, PanelFrostDecor, PillFrostOverlay } from "./components/FrostDecor";
 import { LaunchView } from "./components/LaunchView";
 import { ModsView } from "./components/ModsView";
 import { ServersView } from "./components/ServersView";
@@ -26,7 +30,10 @@ import { TitleBar } from "./components/TitleBar";
 import type {
   ArizonaModItem,
   GameCheckStatus,
+  GameUpdateCheckResult,
+  GameUpdateProgress,
   LauncherConfig,
+  LaunchParams,
   ModInstallProgress,
   SavedLogin,
   ServerInfo,
@@ -53,6 +60,9 @@ export function App() {
   const [modsLoading, setModsLoading] = useState(false);
   const [busyModId, setBusyModId] = useState<number | null>(null);
   const [modProgress, setModProgress] = useState<ModInstallProgress | null>(null);
+  const [updateCheck, setUpdateCheck] = useState<GameUpdateCheckResult | null>(null);
+  const [updateProgress, setUpdateProgress] = useState<GameUpdateProgress | null>(null);
+  const [updateBusy, setUpdateBusy] = useState<"idle" | "checking" | "installing">("idle");
   const [gtaRunning, setGtaRunning] = useState(false);
   const [launching, setLaunching] = useState(false);
   const [savedMenuOpen, setSavedMenuOpen] = useState(false);
@@ -126,6 +136,9 @@ export function App() {
         if (qs.get("winter") === "1") {
           loaded.appearance.winterMode = true;
         }
+        if (qs.get("compact") === "1") {
+          loaded.appearance.compactMode = true;
+        }
         const qBg = qs.get("bg");
         if (qBg) {
           loaded.appearance.wallpaperId = qBg;
@@ -135,6 +148,19 @@ export function App() {
         }
         if (qs.get("demoFav") === "1" && loaded.favoriteServers.length === 0) {
           loaded.favoriteServers = [1, 8];
+        }
+        if (qs.get("demoUpdate") === "1") {
+          setUpdateCheck({
+            upToDate: false,
+            totalManifestFiles: 1842,
+            okFiles: 1839,
+            filesToDownload: 3,
+            downloadBytes: 48_750_000,
+            filesToDelete: 0,
+            dateFixCount: 1,
+            cdnUsed: "https://pc.az-ins.com/release",
+            sampleFiles: ["arizona.asi", "models/arizona_items.img", "cef/assets/hud.pak"],
+          });
         }
         setConfig(loaded);
         await Promise.all([
@@ -169,14 +195,21 @@ export function App() {
   }, [savedMenuOpen]);
 
   useEffect(() => {
-    let unlisten: (() => void) | null = null;
+    let unlistenMod: (() => void) | null = null;
+    let unlistenUpd: (() => void) | null = null;
     void onModProgress((prog) => {
       setModProgress(prog);
     }).then((fn) => {
-      unlisten = fn;
+      unlistenMod = fn;
+    });
+    void onGameUpdateProgress((prog) => {
+      setUpdateProgress(prog);
+    }).then((fn) => {
+      unlistenUpd = fn;
     });
     return () => {
-      if (unlisten) unlisten();
+      if (unlistenMod) unlistenMod();
+      if (unlistenUpd) unlistenUpd();
     };
   }, []);
 
@@ -319,21 +352,78 @@ export function App() {
     showToast("Папка игры обновлена");
   }, [config, persistConfig, showToast]);
 
-  const handleImportOfficial = useCallback(async () => {
-    try {
-      const res = await importOfficialSettings();
-      if (!res.found) {
-        showToast("Официальный файл settings.json не найден", true);
-        return;
+  const handleToggleCompactMode = useCallback(
+    async (compact: boolean) => {
+      if (!config) return;
+      setSavedMenuOpen(false);
+      await persistConfig({
+        ...config,
+        appearance: {
+          ...config.appearance,
+          compactMode: compact,
+        },
+      });
+      try {
+        await setCompactModeWindow(compact);
+      } catch (err) {
+        showToast(`Ошибка смены размера окна: ${String(err)}`, true);
       }
-      const fresh = await getConfig();
-      setConfig(fresh);
-      await refreshGameCheck(fresh.gamePath);
-      showToast("Настройки импортированы из официального лаунчера");
+    },
+    [config, persistConfig, showToast],
+  );
+
+  const handleCheckUpdates = useCallback(async () => {
+    setUpdateBusy("checking");
+    setUpdateProgress(null);
+    try {
+      const res = await checkGameUpdates();
+      setUpdateCheck(res);
+      if (res.upToDate) {
+        showToast("Установлена актуальная версия игры");
+      } else {
+        showToast(`Найдено обновлений: ${res.filesToDownload} файлов`);
+      }
     } catch (err) {
-      showToast(`Ошибка импорта: ${String(err)}`, true);
+      showToast(String(err), true);
+    } finally {
+      setUpdateBusy("idle");
+      setUpdateProgress(null);
     }
-  }, [refreshGameCheck, showToast]);
+  }, [showToast]);
+
+  const handleInstallUpdates = useCallback(async () => {
+    setUpdateBusy("installing");
+    setUpdateProgress(null);
+    try {
+      const res = await installGameUpdates();
+      showToast(res.message, !res.success);
+      if (res.success) {
+        setUpdateCheck((prev) =>
+          prev
+            ? {
+                ...prev,
+                upToDate: true,
+                filesToDownload: 0,
+                downloadBytes: 0,
+                filesToDelete: 0,
+                sampleFiles: [],
+              }
+            : null,
+        );
+        await refreshGameCheck(config?.gamePath);
+      }
+    } catch (err) {
+      showToast(String(err), true);
+    } finally {
+      setUpdateBusy("idle");
+      setUpdateProgress(null);
+    }
+  }, [config?.gamePath, refreshGameCheck, showToast]);
+
+  const handleCancelUpdate = useCallback(() => {
+    void cancelGameUpdate();
+    showToast("Отмена операции...");
+  }, [showToast]);
 
   const handleInstallMod = useCallback(
     async (mod: ArizonaModItem) => {
@@ -385,12 +475,71 @@ export function App() {
     [showToast],
   );
 
+  const handleUpdateLaunchParam = useCallback(
+    <K extends keyof LaunchParams>(key: K, value: LaunchParams[K]) => {
+      if (!config) return;
+      const nextParams: LaunchParams = { ...config.launchParams, [key]: value };
+      if (key === "windowMode" && value === true) {
+        nextParams.oldWindow = false;
+      }
+      if (key === "oldWindow" && value === true) {
+        nextParams.windowMode = false;
+      }
+      void persistConfig({ ...config, launchParams: nextParams });
+    },
+    [config, persistConfig],
+  );
+
   if (!config) {
     return <div className="app-shell" />;
   }
 
   const bgUrl = resolveWallpaperUrl(config.appearance.wallpaperId);
   const winter = config.appearance.winterMode;
+  const compact = config.appearance.compactMode;
+
+  if (compact) {
+    return (
+      <div className="app-shell compact-mode" data-winter={winter ? "true" : "false"}>
+        <div className="bg-photo" style={{ backgroundImage: `url('${bgUrl}')` }} />
+        <div className="bg-scrim compact-scrim" />
+        <SnowOverlay active={winter} />
+
+        <div className="foreground">
+          {toast && (
+            <div className={`toast compact-toast ${toast.isError ? "error" : ""}`} role="status">
+              {toast.isError ? <AlertCircle size={14} /> : <CheckCircle2 size={14} />}
+              <span>{toast.message}</span>
+            </div>
+          )}
+
+          <CompactView
+            config={config}
+            servers={servers}
+            selectedServer={selectedServer}
+            serversLoading={serversLoading}
+            gtaRunning={gtaRunning}
+            launching={launching}
+            onNicknameChange={(nick) => setConfig({ ...config, nickname: nick })}
+            onNicknameCommit={() => void persistConfig(config)}
+            onSelectServer={(num) => void persistConfig({ ...config, selectedServer: num })}
+            onRefreshServers={() => void refreshServers(false)}
+            onAddSavedLogin={handleAddSavedLogin}
+            onApplySavedLogin={handleApplySavedLogin}
+            onUpdateLaunchParam={handleUpdateLaunchParam}
+            onToggleWinter={() =>
+              void persistConfig({
+                ...config,
+                appearance: { ...config.appearance, winterMode: !winter },
+              })
+            }
+            onExitCompact={() => void handleToggleCompactMode(false)}
+            onLaunch={() => void handleLaunch()}
+          />
+        </div>
+      </div>
+    );
+  }
 
   const bottomSubbar = (
     <div className={`subbar ${favoriteServerObjects.length === 0 ? "nav-only" : ""}`}>
@@ -425,6 +574,7 @@ export function App() {
       <div className="nav-cluster">
         {tab === "launch" && savedMenuOpen && (
           <div className={`saved-popover ${winter ? "frosted" : ""}`}>
+            <PanelFrostDecor active={winter} variant="popover" />
             <div className="saved-popover-head">
               <span className="section-heading">Избранные входы</span>
             </div>
@@ -563,6 +713,7 @@ export function App() {
                   selectedServerNumber={config.selectedServer}
                   favoriteServers={config.favoriteServers}
                   loading={serversLoading}
+                  winterMode={winter}
                   onRefresh={() => void refreshServers(false)}
                   onSelectServer={(num, goToLaunch) => {
                     void persistConfig({ ...config, selectedServer: num });
@@ -582,6 +733,7 @@ export function App() {
                   loading={modsLoading}
                   busyModId={busyModId}
                   progress={modProgress}
+                  winterMode={winter}
                   onRefresh={() => void refreshMods(false)}
                   onInstallMod={(mod) => void handleInstallMod(mod)}
                   onUninstallMod={(mod) => void handleUninstallMod(mod)}
@@ -590,11 +742,14 @@ export function App() {
                 <SettingsView
                   config={config}
                   gameCheck={gameCheck}
+                  winterMode={winter}
+                  updateCheck={updateCheck}
+                  updateProgress={updateProgress}
+                  updateBusy={updateBusy}
                   onUpdateConfig={(next) =>
                     void persistConfig(next, next.gamePath !== config.gamePath)
                   }
                   onPickGameDir={() => void handlePickGameDir()}
-                  onImportOfficial={() => void handleImportOfficial()}
                   onRecheckGame={() => {
                     void refreshGameCheck(config.gamePath).then(() =>
                       showToast("Проверка папки игры завершена"),
@@ -605,11 +760,10 @@ export function App() {
                       void openFolder(config.gamePath).catch((err) => showToast(String(err), true));
                     }
                   }}
-                  onOpenConfigFolder={() => {
-                    void getConfigDir()
-                      .then((dir) => openFolder(dir))
-                      .catch((err) => showToast(String(err), true));
-                  }}
+                  onCheckUpdates={() => void handleCheckUpdates()}
+                  onInstallUpdates={() => void handleInstallUpdates()}
+                  onCancelUpdate={handleCancelUpdate}
+                  onToggleCompactMode={(nextCompact) => void handleToggleCompactMode(nextCompact)}
                 />
               )}
               {bottomSubbar}

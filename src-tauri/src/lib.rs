@@ -1,4 +1,5 @@
 mod config;
+mod game_update;
 mod launcher;
 mod mods;
 mod servers;
@@ -7,8 +8,25 @@ use config::AppState;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    Manager,
+    LogicalSize, Manager, Size,
 };
+
+fn apply_window_mode(window: &tauri::WebviewWindow, compact: bool) {
+    let _ = window.unmaximize();
+    if compact {
+        let _ = window.set_min_size(Some(Size::Logical(LogicalSize::new(420.0, 440.0))));
+        let _ = window.set_size(Size::Logical(LogicalSize::new(440.0, 476.0)));
+    } else {
+        let _ = window.set_min_size(Some(Size::Logical(LogicalSize::new(1024.0, 600.0))));
+        let _ = window.set_size(Size::Logical(LogicalSize::new(1200.0, 720.0)));
+    }
+    let _ = window.center();
+}
+
+#[tauri::command]
+fn set_compact_mode(window: tauri::WebviewWindow, compact: bool) {
+    apply_window_mode(&window, compact);
+}
 
 fn restore_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
@@ -63,6 +81,18 @@ pub fn run() {
             }
             let _ = tray_builder.build(app)?;
 
+            let start_compact = app
+                .state::<AppState>()
+                .config
+                .lock()
+                .map(|c| c.appearance.compact_mode)
+                .unwrap_or(false);
+            if start_compact {
+                if let Some(win) = app.get_webview_window("main") {
+                    apply_window_mode(&win, true);
+                }
+            }
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -78,6 +108,10 @@ pub fn run() {
             mods::fetch_arizona_mods,
             mods::install_arizona_mod,
             mods::uninstall_arizona_mod,
+            game_update::check_game_updates,
+            game_update::install_game_updates,
+            game_update::cancel_game_update,
+            set_compact_mode,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Arizona Launcher by Kutuzov");

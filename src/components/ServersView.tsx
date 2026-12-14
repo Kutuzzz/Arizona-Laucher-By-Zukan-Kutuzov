@@ -1,12 +1,14 @@
 import { Lock, RefreshCw, Star } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ServerInfo } from "../types";
+import { PanelFrostDecor } from "./FrostDecor";
 
 interface ServersViewProps {
   servers: ServerInfo[];
   selectedServerNumber: number;
   favoriteServers: number[];
   loading: boolean;
+  winterMode: boolean;
   onRefresh: () => void;
   onSelectServer: (num: number, goToLaunch?: boolean) => void;
   onToggleFavorite: (num: number) => void;
@@ -23,6 +25,7 @@ export function ServersView({
   selectedServerNumber,
   favoriteServers,
   loading,
+  winterMode,
   onRefresh,
   onSelectServer,
   onToggleFavorite,
@@ -37,7 +40,8 @@ export function ServersView({
   }, [servers, filter, favoriteServers]);
 
   return (
-    <section className="panel-surface">
+    <section className={`panel-surface ${winterMode ? "frosted" : ""}`}>
+      <PanelFrostDecor active={winterMode} variant="panel" />
       <div className="panel-header">
         <h2 className="panel-title">Серверы Arizona RP</h2>
 

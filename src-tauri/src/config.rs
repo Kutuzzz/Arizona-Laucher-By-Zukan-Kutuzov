@@ -2,7 +2,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
 
 pub const APP_DATA_DIR_NAME: &str = "Arizona Launcher by Kutuzov";
 
@@ -97,6 +98,8 @@ pub struct AppearanceConfig {
     pub wallpaper_id: String,
     #[serde(default)]
     pub winter_mode: bool,
+    #[serde(default)]
+    pub compact_mode: bool,
 }
 
 fn default_wallpaper_id() -> String {
@@ -108,6 +111,7 @@ impl Default for AppearanceConfig {
         Self {
             wallpaper_id: default_wallpaper_id(),
             winter_mode: false,
+            compact_mode: false,
         }
     }
 }
@@ -173,6 +177,7 @@ pub struct AppState {
     pub config: Mutex<LauncherConfig>,
     pub config_dir: PathBuf,
     pub config_path: PathBuf,
+    pub update_cancel: Arc<AtomicBool>,
 }
 
 impl AppState {
@@ -212,6 +217,7 @@ impl AppState {
             config: Mutex::new(config),
             config_dir,
             config_path,
+            update_cancel: Arc::new(AtomicBool::new(false)),
         }
     }
 }
@@ -501,6 +507,7 @@ mod tests {
             appearance: AppearanceConfig {
                 wallpaper_id: "katana-black".to_string(),
                 winter_mode: true,
+                compact_mode: true,
             },
             ..Default::default()
         };

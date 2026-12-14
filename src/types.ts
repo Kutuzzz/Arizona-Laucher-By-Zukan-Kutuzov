@@ -32,6 +32,7 @@ export interface LaunchParams {
 export interface AppearanceConfig {
   wallpaperId: string;
   winterMode: boolean;
+  compactMode: boolean;
 }
 
 export interface LauncherConfig {
@@ -115,4 +116,35 @@ export interface OfficialImportResult {
   authCefEnable: boolean | null;
   weakPcLdo: boolean | null;
   allowHdr: boolean | null;
+}
+
+export interface GameUpdateCheckResult {
+  upToDate: boolean;
+  totalManifestFiles: number;
+  okFiles: number;
+  filesToDownload: number;
+  downloadBytes: number;
+  filesToDelete: number;
+  dateFixCount: number;
+  cdnUsed: string;
+  sampleFiles: string[];
+}
+
+export interface GameUpdateInstallResult {
+  success: boolean;
+  message: string;
+  downloadedFiles: number;
+  downloadedBytes: number;
+  deletedFiles: number;
+  fixedDates: number;
+}
+
+export interface GameUpdateProgress {
+  stage: string;
+  filesDone: number;
+  filesTotal: number;
+  bytesDone: number;
+  bytesTotal: number;
+  currentFile: string;
+  speedBps: number;
 }
