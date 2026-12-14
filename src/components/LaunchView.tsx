@@ -1,7 +1,7 @@
-import { Check, ChevronDown, Loader2, Play, Plus, Star, Trash2, User } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
-import type { LauncherConfig, SavedLogin, ServerInfo } from "../types";
-import { ButtonSnowCap, CapsuleFrostDecor } from "./FrostDecor";
+import { Check, ChevronDown, Loader2, Play, Plus } from "lucide-react";
+import type { ReactNode } from "react";
+import type { LauncherConfig, ServerInfo } from "../types";
+import { CapsuleFrostDecor, MiniSnowCap, PillFrostOverlay } from "./FrostDecor";
 
 interface LaunchViewProps {
   config: LauncherConfig;
@@ -9,13 +9,13 @@ interface LaunchViewProps {
   selectedServer: ServerInfo | null;
   gtaRunning: boolean;
   launching: boolean;
+  savedMenuOpen: boolean;
   subbar: ReactNode;
   onNicknameChange: (nick: string) => void;
   onNicknameCommit: () => void;
   onOpenServersTab: () => void;
+  onToggleSavedMenu: () => void;
   onAddSavedLogin: () => void;
-  onApplySavedLogin: (entry: SavedLogin) => void;
-  onRemoveSavedLogin: (id: string) => void;
   onLaunch: () => void;
 }
 
@@ -29,29 +29,15 @@ export function LaunchView({
   selectedServer,
   gtaRunning,
   launching,
+  savedMenuOpen,
   subbar,
   onNicknameChange,
   onNicknameCommit,
   onOpenServersTab,
+  onToggleSavedMenu,
   onAddSavedLogin,
-  onApplySavedLogin,
-  onRemoveSavedLogin,
   onLaunch,
 }: LaunchViewProps) {
-  const [savedMenuOpen, setSavedMenuOpen] = useState(false);
-
-  useEffect(() => {
-    if (!savedMenuOpen) return;
-    const onOutside = (e: MouseEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target && target.closest(".saved-logins-box") === null) {
-        setSavedMenuOpen(false);
-      }
-    };
-    window.addEventListener("mousedown", onOutside);
-    return () => window.removeEventListener("mousedown", onOutside);
-  }, [savedMenuOpen]);
-
   const srvNum = selectedServer ? formatServerNum(selectedServer.number) : "01";
   const srvName = selectedServer ? selectedServer.name : "Phoenix";
   const onlineText = selectedServer
@@ -83,9 +69,11 @@ export function LaunchView({
       }}
     >
       <section className="hero-area">
-        <div className="hero-badge tabular">
-          <span className="status-dot" />
-          <span>
+        <div className={`hero-badge tabular ${winter ? "frosted" : ""}`}>
+          <MiniSnowCap active={winter} variant="badge" />
+          <PillFrostOverlay active={winter} />
+          <span className="status-dot" style={{ position: "relative", zIndex: 2 }} />
+          <span style={{ position: "relative", zIndex: 2 }}>
             СЕРВЕР {srvNum} · {onlineText}
           </span>
         </div>
@@ -94,8 +82,8 @@ export function LaunchView({
 
         <p className="hero-sub">
           {gtaRunning
-            ? "Клиент GTA San Andreas сейчас запущен. Вы можете свернуть лаунчер в трей или изменить настройки для следующего входа."
-            : "Чистый строгий клиент для быстрого входа на Arizona RP с избранными входами и каталогом модов."}
+            ? "Клиент GTA San Andreas сейчас запущен."
+            : "Чистый строгий клиент для быстрого входа на Arizona RP."}
         </p>
       </section>
 
@@ -105,7 +93,7 @@ export function LaunchView({
           <CapsuleFrostDecor active={winter} />
 
           <div className="play-btn-wrap">
-            <ButtonSnowCap active={winter} />
+            <MiniSnowCap active={winter} variant="button" />
             <button
               type="button"
               className={`play-btn ${gtaRunning ? "running" : ""} ${winter ? "frosted" : ""}`}
@@ -134,7 +122,6 @@ export function LaunchView({
           <div className="dock-cell">
             <div className="dock-field-label">Никнейм</div>
             <div className="dock-input-wrap">
-              <User size={15} style={{ color: "var(--text-muted)", flexShrink: 0 }} />
               <input
                 type="text"
                 className="dock-input"
@@ -181,47 +168,35 @@ export function LaunchView({
             <div className="saved-row">
               <button
                 type="button"
-                className="dock-select-btn"
+                className={`dock-select-btn ${savedMenuOpen ? "open" : ""}`}
                 style={{ flex: 1, minWidth: 0 }}
-                onClick={() => setSavedMenuOpen((v) => !v)}
+                onClick={onToggleSavedMenu}
               >
                 <span
                   style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 7,
-                    minWidth: 0,
+                    whiteSpace: "nowrap",
                     overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    color:
+                      config.savedLogins.length === 0 ? "var(--text-muted)" : "var(--text-primary)",
+                    fontSize: 13,
                   }}
                 >
-                  <Star
-                    size={13}
-                    style={{
-                      color: activeSavedMatch ? "var(--accent)" : "var(--text-muted)",
-                      flexShrink: 0,
-                    }}
-                    fill={activeSavedMatch ? "currentColor" : "none"}
-                  />
-                  <span
-                    style={{
-                      whiteSpace: "nowrap",
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      color:
-                        config.savedLogins.length === 0
-                          ? "var(--text-muted)"
-                          : "var(--text-primary)",
-                      fontSize: 13,
-                    }}
-                  >
-                    {activeSavedMatch
-                      ? `${activeSavedMatch.nickname} · ${findServerLabel(activeSavedMatch.serverNumber)}`
-                      : config.savedLogins.length > 0
-                        ? `Выбрать вход (${config.savedLogins.length})`
-                        : "Нет избранных"}
-                  </span>
+                  {activeSavedMatch
+                    ? `${activeSavedMatch.nickname} · ${findServerLabel(activeSavedMatch.serverNumber)}`
+                    : config.savedLogins.length > 0
+                      ? `Выбрать вход (${config.savedLogins.length})`
+                      : "Нет избранных"}
                 </span>
-                <ChevronDown size={13} style={{ color: "var(--text-muted)", flexShrink: 0 }} />
+                <ChevronDown
+                  size={13}
+                  style={{
+                    color: "var(--text-muted)",
+                    flexShrink: 0,
+                    transform: savedMenuOpen ? "rotate(180deg)" : "none",
+                    transition: "transform 160ms ease",
+                  }}
+                />
               </button>
 
               <button
@@ -234,53 +209,6 @@ export function LaunchView({
                 <Plus size={15} strokeWidth={2.2} />
               </button>
             </div>
-
-            {savedMenuOpen && (
-              <div className="saved-popover">
-                <div className="saved-popover-head">
-                  <span className="section-heading">Избранные входы</span>
-                  <span style={{ fontSize: 11, color: "var(--text-muted)" }}>Ник + сервер</span>
-                </div>
-                {config.savedLogins.length === 0 ? (
-                  <div className="saved-empty">
-                    Введите ник, выберите сервер и нажмите «+», чтобы сохранить вход.
-                  </div>
-                ) : (
-                  <div className="saved-list">
-                    {config.savedLogins.map((entry) => {
-                      const isCurrent =
-                        entry.serverNumber === config.selectedServer &&
-                        entry.nickname.toLowerCase() === config.nickname.trim().toLowerCase();
-                      return (
-                        <div key={entry.id} className={`saved-item ${isCurrent ? "active" : ""}`}>
-                          <button
-                            type="button"
-                            className="saved-item-btn"
-                            onClick={() => {
-                              onApplySavedLogin(entry);
-                              setSavedMenuOpen(false);
-                            }}
-                          >
-                            <span className="saved-item-nick">{entry.nickname}</span>
-                            <span className="saved-item-srv">
-                              {findServerLabel(entry.serverNumber)}
-                            </span>
-                          </button>
-                          <button
-                            type="button"
-                            className="star-btn"
-                            title="Удалить из избранных"
-                            onClick={() => onRemoveSavedLogin(entry.id)}
-                          >
-                            <Trash2 size={13} />
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
           </div>
         </div>
       </div>

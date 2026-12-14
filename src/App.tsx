@@ -1,4 +1,4 @@
-import { AlertCircle, CheckCircle2 } from "lucide-react";
+import { AlertCircle, CheckCircle2, Snowflake, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   checkGameDir,
@@ -9,7 +9,6 @@ import {
   importOfficialSettings,
   installArizonaMod,
   isGtaRunning,
-  isTauriRuntime,
   onModProgress,
   openFolder,
   pickGameDirectory,
@@ -17,6 +16,7 @@ import {
   startGame,
   uninstallArizonaMod,
 } from "./api";
+import { MiniSnowCap, PillFrostOverlay } from "./components/FrostDecor";
 import { LaunchView } from "./components/LaunchView";
 import { ModsView } from "./components/ModsView";
 import { ServersView } from "./components/ServersView";
@@ -32,13 +32,12 @@ import type {
   ServerInfo,
   TabId,
 } from "./types";
+import { resolveWallpaperUrl } from "./wallpapers";
 
 interface ToastState {
   message: string;
   isError: boolean;
 }
-
-const DEFAULT_BACKGROUND_URL = "/wallpapers/mountain-dusk.webp";
 
 function padNum(n: number): string {
   return n < 10 ? `0${n}` : String(n);
@@ -56,14 +55,9 @@ export function App() {
   const [modProgress, setModProgress] = useState<ModInstallProgress | null>(null);
   const [gtaRunning, setGtaRunning] = useState(false);
   const [launching, setLaunching] = useState(false);
+  const [savedMenuOpen, setSavedMenuOpen] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimer = useRef<number | null>(null);
-
-  const previewBgOverride = useMemo(() => {
-    if (isTauriRuntime() || typeof window === "undefined") return null;
-    const val = new URLSearchParams(window.location.search).get("previewBg");
-    return val ? val : null;
-  }, []);
 
   const showToast = useCallback((message: string, isError = false) => {
     setToast({ message, isError });
@@ -132,6 +126,16 @@ export function App() {
         if (qs.get("winter") === "1") {
           loaded.appearance.winterMode = true;
         }
+        const qBg = qs.get("bg");
+        if (qBg) {
+          loaded.appearance.wallpaperId = qBg;
+        }
+        if (qs.get("savedOpen") === "1") {
+          setSavedMenuOpen(true);
+        }
+        if (qs.get("demoFav") === "1" && loaded.favoriteServers.length === 0) {
+          loaded.favoriteServers = [1, 8];
+        }
         setConfig(loaded);
         await Promise.all([
           refreshServers(true),
@@ -147,6 +151,22 @@ export function App() {
       mounted = false;
     };
   }, [refreshServers, refreshGameCheck, refreshMods, showToast]);
+
+  useEffect(() => {
+    if (!savedMenuOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        target.closest(".saved-popover") === null &&
+        target.closest(".saved-logins-box") === null
+      ) {
+        setSavedMenuOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", onOutside);
+    return () => window.removeEventListener("mousedown", onOutside);
+  }, [savedMenuOpen]);
 
   useEffect(() => {
     let unlisten: (() => void) | null = null;
@@ -196,7 +216,6 @@ export function App() {
     return servers.find((s) => s.number === config.selectedServer) ?? servers[0] ?? null;
   }, [config, servers]);
 
-  // Show ONLY actually starred favorite servers (none if user hasn't starred any)
   const favoriteServerObjects = useMemo(() => {
     if (!config || config.favoriteServers.length === 0) return [];
     return config.favoriteServers
@@ -204,6 +223,15 @@ export function App() {
       .filter((s): s is ServerInfo => Boolean(s))
       .slice(0, 5);
   }, [config, servers]);
+
+  const findServerLabel = useCallback(
+    (num: number) => {
+      const match = servers.find((s) => s.number === num);
+      if (!match) return `#${padNum(num)}`;
+      return match.isViceCity ? "VC · Vice City" : `${padNum(match.number)} · ${match.name}`;
+    },
+    [servers],
+  );
 
   const handleLaunch = useCallback(async () => {
     if (!config) return;
@@ -245,7 +273,7 @@ export function App() {
         item.nickname.toLowerCase() === nick.toLowerCase(),
     );
     if (exists) {
-      showToast("Эта пара «ник + сервер» уже есть в избранных");
+      showToast("Эта пара уже есть в избранных");
       return;
     }
     const entry: SavedLogin = {
@@ -361,7 +389,7 @@ export function App() {
     return <div className="app-shell" />;
   }
 
-  const bgUrl = previewBgOverride ?? DEFAULT_BACKGROUND_URL;
+  const bgUrl = resolveWallpaperUrl(config.appearance.wallpaperId);
   const winter = config.appearance.winterMode;
 
   const bottomSubbar = (
@@ -374,41 +402,117 @@ export function App() {
               <button
                 key={srv.number}
                 type="button"
-                className={`fav-chip tabular ${active ? "active" : ""}`}
+                className={`fav-chip tabular ${active ? "active" : ""} ${winter ? "frosted" : ""}`}
                 onClick={() => {
                   void persistConfig({ ...config, selectedServer: srv.number });
                   if (tab !== "launch") setTab("launch");
                 }}
               >
-                <span>
+                <MiniSnowCap active={winter} variant="chip" />
+                <PillFrostOverlay active={winter} />
+                <span style={{ position: "relative", zIndex: 2 }}>
                   {srv.isViceCity ? "VC" : padNum(srv.number)} · {srv.name}
                 </span>
-                <span className="fav-chip-online">{srv.online}</span>
+                <span className="fav-chip-online" style={{ position: "relative", zIndex: 2 }}>
+                  {srv.online}
+                </span>
               </button>
             );
           })}
         </div>
       )}
 
-      <nav className={`seg-nav ${winter ? "frosted" : ""}`} aria-label="Разделы лаунчера">
-        {(
-          [
-            { id: "launch", label: "Запуск" },
-            { id: "servers", label: "Серверы" },
-            { id: "mods", label: "Моды" },
-            { id: "settings", label: "Настройки" },
-          ] as const
-        ).map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            className={`seg-btn ${tab === item.id ? "active" : ""}`}
-            onClick={() => setTab(item.id)}
-          >
-            {item.label}
-          </button>
-        ))}
-      </nav>
+      <div className="nav-cluster">
+        {tab === "launch" && savedMenuOpen && (
+          <div className={`saved-popover ${winter ? "frosted" : ""}`}>
+            <div className="saved-popover-head">
+              <span className="section-heading">Избранные входы</span>
+            </div>
+            {config.savedLogins.length === 0 ? (
+              <div className="saved-empty">
+                Введите ник, выберите сервер и нажмите «+», чтобы сохранить вход.
+              </div>
+            ) : (
+              <div className="saved-list">
+                {config.savedLogins.map((entry) => {
+                  const isCurrent =
+                    entry.serverNumber === config.selectedServer &&
+                    entry.nickname.toLowerCase() === config.nickname.trim().toLowerCase();
+                  return (
+                    <div key={entry.id} className={`saved-item ${isCurrent ? "active" : ""}`}>
+                      <button
+                        type="button"
+                        className="saved-item-btn"
+                        onClick={() => {
+                          handleApplySavedLogin(entry);
+                          setSavedMenuOpen(false);
+                        }}
+                      >
+                        <span className="saved-item-nick">{entry.nickname}</span>
+                        <span className="saved-item-srv">
+                          {findServerLabel(entry.serverNumber)}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="star-btn"
+                        title="Удалить из избранных"
+                        onClick={() => handleRemoveSavedLogin(entry.id)}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        <nav className={`seg-nav ${winter ? "frosted" : ""}`} aria-label="Разделы лаунчера">
+          <MiniSnowCap active={winter} variant="nav" />
+          <PillFrostOverlay active={winter} />
+          {tab === "launch" && (
+            <button
+              type="button"
+              className={`snow-nav-btn ${winter ? "winter-active" : ""}`}
+              title={winter ? "Отключить зимний режим" : "Включить зимний режим"}
+              aria-label="Зимний режим"
+              onClick={() =>
+                void persistConfig({
+                  ...config,
+                  appearance: {
+                    ...config.appearance,
+                    winterMode: !winter,
+                  },
+                })
+              }
+            >
+              <Snowflake size={14} strokeWidth={1.9} />
+            </button>
+          )}
+          {(
+            [
+              { id: "launch", label: "Запуск" },
+              { id: "servers", label: "Серверы" },
+              { id: "mods", label: "Моды" },
+              { id: "settings", label: "Настройки" },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={`seg-btn ${tab === item.id ? "active" : ""}`}
+              onClick={() => {
+                setSavedMenuOpen(false);
+                setTab(item.id);
+              }}
+            >
+              {item.label}
+            </button>
+          ))}
+        </nav>
+      </div>
     </div>
   );
 
@@ -422,18 +526,7 @@ export function App() {
       <SnowOverlay active={winter} />
 
       <div className="foreground">
-        <TitleBar
-          winterMode={winter}
-          showWinterToggle={tab === "launch"}
-          onToggleWinterMode={() =>
-            void persistConfig({
-              ...config,
-              appearance: {
-                winterMode: !winter,
-              },
-            })
-          }
-        />
+        <TitleBar winterMode={winter} />
 
         {toast && (
           <div className={`toast ${toast.isError ? "error" : ""}`} role="status">
@@ -450,13 +543,16 @@ export function App() {
               selectedServer={selectedServer}
               gtaRunning={gtaRunning}
               launching={launching}
+              savedMenuOpen={savedMenuOpen}
               subbar={bottomSubbar}
               onNicknameChange={(nick) => setConfig({ ...config, nickname: nick })}
               onNicknameCommit={() => void persistConfig(config)}
-              onOpenServersTab={() => setTab("servers")}
+              onOpenServersTab={() => {
+                setSavedMenuOpen(false);
+                setTab("servers");
+              }}
+              onToggleSavedMenu={() => setSavedMenuOpen((v) => !v)}
               onAddSavedLogin={handleAddSavedLogin}
-              onApplySavedLogin={handleApplySavedLogin}
-              onRemoveSavedLogin={handleRemoveSavedLogin}
               onLaunch={() => void handleLaunch()}
             />
           ) : (

@@ -1,35 +1,84 @@
-import { Minus, Snowflake, Square, X } from "lucide-react";
+import { Minus, Square, X } from "lucide-react";
 import { closeWindow, minimizeWindow, toggleMaximizeWindow } from "../api";
 
 interface TitleBarProps {
   winterMode: boolean;
-  showWinterToggle: boolean;
-  onToggleWinterMode: () => void;
 }
 
-export function TitleBar({ winterMode, showWinterToggle, onToggleWinterMode }: TitleBarProps) {
+export function TitleBar({ winterMode }: TitleBarProps) {
   return (
     <header className="titlebar" data-tauri-drag-region>
       <div className="brand-wrap" data-tauri-drag-region>
-        <div className={`brand-mark ${winterMode ? "frosted" : ""}`} data-tauri-drag-region>
-          <span className="brand-letter" data-tauri-drag-region>
-            K
-          </span>
+        <div className={`vegas-logo ${winterMode ? "frosted" : ""}`} data-tauri-drag-region>
+          <svg
+            className="vegas-logo-svg"
+            viewBox="0 0 40 40"
+            aria-hidden="true"
+            data-tauri-drag-region
+          >
+            <defs>
+              <linearGradient id="vegasNormal" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#38bdf8" />
+                <stop offset="55%" stopColor="#0ea5e9" />
+                <stop offset="100%" stopColor="#0284c7" />
+              </linearGradient>
+              <linearGradient id="vegasIce" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#f0faff" />
+                <stop offset="48%" stopColor="#93dcfe" />
+                <stop offset="100%" stopColor="#38bdf8" />
+              </linearGradient>
+            </defs>
+            <rect
+              x="2"
+              y="2"
+              width="36"
+              height="36"
+              rx="2.5"
+              className="vegas-frame-normal"
+              fill="#05070a"
+              stroke="url(#vegasNormal)"
+              strokeWidth="2.6"
+            />
+            <path
+              className="vegas-letter-normal"
+              d="M13 10 H16.8 V19 L25 10 H29.5 L20.8 19.6 L30 30.5 H25.2 L17.9 21.8 L16.8 23.1 V30.5 H13 Z"
+              fill="url(#vegasNormal)"
+            />
+            <rect
+              x="2"
+              y="2"
+              width="36"
+              height="36"
+              rx="2.5"
+              className="vegas-frame-ice"
+              fill="rgba(7, 17, 30, 0.92)"
+              stroke="url(#vegasIce)"
+              strokeWidth="2.6"
+            />
+            <path
+              className="vegas-letter-ice"
+              d="M13 10 H16.8 V19 L25 10 H29.5 L20.8 19.6 L30 30.5 H25.2 L17.9 21.8 L16.8 23.1 V30.5 H13 Z"
+              fill="url(#vegasIce)"
+            />
+          </svg>
           {winterMode && (
-            <svg className="brand-ice-glint" viewBox="0 0 26 26" aria-hidden="true">
-              <path
-                d="M2,7 C6,4 11,5 15,3 C19,1 22,3 24,5 L24,2 L2,2 Z"
-                fill="#f0f9ff"
-                fillOpacity="0.65"
+            <>
+              <svg
+                className="vegas-snow-cap"
+                viewBox="0 0 36 8"
+                preserveAspectRatio="none"
+                aria-hidden="true"
+              >
+                <path d="M1,8 C6,2 12,1 18,4 C24,6 29,2 35,8 Z" fill="#eff8ff" fillOpacity="0.94" />
+              </svg>
+              <img
+                src="/frost-pill.png"
+                alt=""
+                className="vegas-frost-overlay"
+                aria-hidden="true"
+                draggable={false}
               />
-              <path
-                d="M3,19 L9,14 M22,9 L17,13 M19,22 L23,18"
-                stroke="#ffffff"
-                strokeOpacity="0.55"
-                strokeWidth="0.9"
-                fill="none"
-              />
-            </svg>
+            </>
           )}
         </div>
         <div data-tauri-drag-region>
@@ -43,20 +92,6 @@ export function TitleBar({ winterMode, showWinterToggle, onToggleWinterMode }: T
       </div>
 
       <div className="titlebar-actions">
-        {showWinterToggle && (
-          <button
-            type="button"
-            className={`snow-icon-btn ${winterMode ? "winter-active" : ""}`}
-            title={winterMode ? "Отключить зимний режим" : "Включить зимний режим"}
-            aria-label="Зимний режим"
-            onClick={onToggleWinterMode}
-          >
-            <Snowflake size={14} strokeWidth={1.9} />
-          </button>
-        )}
-
-        {showWinterToggle && <div className="top-divider" />}
-
         <div className="win-controls">
           <button
             type="button"

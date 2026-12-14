@@ -30,6 +30,7 @@ export interface LaunchParams {
 }
 
 export interface AppearanceConfig {
+  wallpaperId: string;
   winterMode: boolean;
 }
 

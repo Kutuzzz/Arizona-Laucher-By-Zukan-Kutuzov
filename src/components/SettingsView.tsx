@@ -1,5 +1,6 @@
 import { Check, Download, FolderOpen, RefreshCw } from "lucide-react";
 import type { GameCheckStatus, LauncherConfig, LaunchParams } from "../types";
+import { WALLPAPER_PRESETS } from "../wallpapers";
 
 interface SettingsViewProps {
   config: LauncherConfig;
@@ -54,7 +55,7 @@ export function SettingsView({
         <div>
           <h2 className="panel-title">Настройки лаунчера</h2>
           <p className="panel-subtitle">
-            Arizona Launcher by Kutuzov · v1.0.0 · Изменения сохраняются автоматически
+            Arizona Launcher by Kutuzov · v1.1.0 · Изменения сохраняются автоматически
           </p>
         </div>
 
@@ -115,6 +116,39 @@ export function SettingsView({
               <button type="button" className="btn-ghost" onClick={onOpenGameFolder}>
                 <FolderOpen size={13} />
               </button>
+            </div>
+          </div>
+
+          <div className="settings-section">
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <span className="section-heading">Фон лаунчера</span>
+              <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
+                {WALLPAPER_PRESETS.find((w) => w.id === config.appearance.wallpaperId)?.label ??
+                  "Горная дорога"}
+              </span>
+            </div>
+
+            <div className="wallpaper-grid-compact">
+              {WALLPAPER_PRESETS.map((wp) => {
+                const active = config.appearance.wallpaperId === wp.id;
+                return (
+                  <button
+                    key={wp.id}
+                    type="button"
+                    className={`wp-thumb-compact ${active ? "selected" : ""}`}
+                    style={{ backgroundImage: `url('${wp.url}')` }}
+                    title={wp.label}
+                    onClick={() =>
+                      onUpdateConfig({
+                        ...config,
+                        appearance: { ...config.appearance, wallpaperId: wp.id },
+                      })
+                    }
+                  >
+                    <span>{wp.label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 

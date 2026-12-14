@@ -49,6 +49,7 @@ const PREVIEW_CONFIG: LauncherConfig = {
     cdn: "1,1,1",
   },
   appearance: {
+    wallpaperId: "mountain-dusk",
     winterMode: false,
   },
 };

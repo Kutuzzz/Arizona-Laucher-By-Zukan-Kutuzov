@@ -1,4 +1,4 @@
-import { Check, Download, Loader2, Package, RefreshCw, Search, Trash2 } from "lucide-react";
+import { Check, Download, Loader2, Package, RefreshCw, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ArizonaModItem, ModInstallProgress } from "../types";
 
@@ -28,22 +28,15 @@ export function ModsView({
   onInstallMod,
   onUninstallMod,
 }: ModsViewProps) {
-  const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<ModFilter>("all");
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
     return mods.filter((m) => {
       if (filter === "top" && !m.isTopOfMonth) return false;
       if (filter === "installed" && !m.installed) return false;
-      if (!q) return true;
-      return (
-        m.title.toLowerCase().includes(q) ||
-        m.author.toLowerCase().includes(q) ||
-        m.shortDescription.toLowerCase().includes(q)
-      );
+      return true;
     });
-  }, [mods, query, filter]);
+  }, [mods, filter]);
 
   return (
     <section className="panel-surface">
@@ -81,19 +74,6 @@ export function ModsView({
             <RefreshCw size={13} />
             <span>{loading ? "Загрузка..." : "Обновить"}</span>
           </button>
-        </div>
-      </div>
-
-      <div className="toolbar-row">
-        <div className="search-wrap">
-          <Search size={14} style={{ color: "var(--text-muted)", flexShrink: 0 }} />
-          <input
-            type="text"
-            className="search-input"
-            placeholder="Поиск мода по названию или автору..."
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
         </div>
       </div>
 
@@ -136,7 +116,7 @@ export function ModsView({
                           }}
                         />
                       ) : (
-                        <Package size={18} style={{ color: "var(--text-muted)" }} />
+                        <Package size={22} style={{ color: "var(--text-muted)" }} />
                       )}
                     </div>
 

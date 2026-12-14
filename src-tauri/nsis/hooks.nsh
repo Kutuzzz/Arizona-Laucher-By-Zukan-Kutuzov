@@ -1,4 +1,8 @@
-﻿!macro NSIS_HOOK_POSTINSTALL
+﻿!define MUI_WELCOMEPAGE_TITLE_3LINES
+!define MUI_FINISHPAGE_TITLE_3LINES
+!define MUI_HEADERIMAGE_RIGHT
+
+!macro NSIS_HOOK_POSTINSTALL
   ; Create an explicit Start Menu shortcut for the full uninstaller alongside the app shortcut
   CreateDirectory "$SMPROGRAMS\Arizona Launcher by Kutuzov"
   CreateShortcut "$SMPROGRAMS\Arizona Launcher by Kutuzov\Удалить Arizona Launcher by Kutuzov.lnk" "$INSTDIR\uninstall.exe" "" "$INSTDIR\uninstall.exe" 0

@@ -90,11 +90,26 @@ impl Default for LaunchParams {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AppearanceConfig {
+    #[serde(default = "default_wallpaper_id")]
+    pub wallpaper_id: String,
     #[serde(default)]
     pub winter_mode: bool,
+}
+
+fn default_wallpaper_id() -> String {
+    "mountain-dusk".to_string()
+}
+
+impl Default for AppearanceConfig {
+    fn default() -> Self {
+        Self {
+            wallpaper_id: default_wallpaper_id(),
+            winter_mode: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -483,7 +498,10 @@ mod tests {
                 nickname: "Zukan_Kutuzov".to_string(),
                 server_number: 7,
             }],
-            appearance: AppearanceConfig { winter_mode: true },
+            appearance: AppearanceConfig {
+                wallpaper_id: "katana-black".to_string(),
+                winter_mode: true,
+            },
             ..Default::default()
         };
 
