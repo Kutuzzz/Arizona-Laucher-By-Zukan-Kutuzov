@@ -83,8 +83,9 @@ export function CompactView({
             <svg viewBox="0 0 36 36" className="vegas-logo-svg" aria-hidden="true">
               <defs>
                 <linearGradient id="vegasCompactNormal" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0%" stopColor="#35c3ff" />
-                  <stop offset="100%" stopColor="#087bc0" />
+                  <stop offset="0%" stopColor="#f8fafc" />
+                  <stop offset="55%" stopColor="#cbd5e1" />
+                  <stop offset="100%" stopColor="#94a3b8" />
                 </linearGradient>
                 <linearGradient id="vegasCompactIce" x1="0" y1="0" x2="1" y2="1">
                   <stop offset="0%" stopColor="#eff9ff" />

@@ -61,6 +61,7 @@ const PREVIEW_CONFIG: LauncherConfig = {
     memoryMb: 2048,
     widescreen: true,
     autologin: true,
+    autologinPassword: "",
     windowMode: false,
     oldWindow: false,
     enableGrass: true,
@@ -312,6 +313,7 @@ export async function startGame(params: {
   serverNumber: number;
   serverIp: string;
   serverPort: number;
+  gamePath?: string;
 }): Promise<LaunchResult> {
   if (!isTauriRuntime()) {
     return {
@@ -320,7 +322,13 @@ export async function startGame(params: {
       pid: 4242,
     };
   }
-  return invoke<LaunchResult>("start_game", params);
+  return invoke<LaunchResult>("start_game", {
+    nickname: params.nickname,
+    serverNumber: params.serverNumber,
+    serverIp: params.serverIp,
+    serverPort: params.serverPort,
+    gamePath: params.gamePath ?? null,
+  });
 }
 
 export async function isGtaRunning(): Promise<boolean> {
@@ -689,7 +697,7 @@ export async function minimizeWindow(): Promise<void> {
 
 export async function toggleMaximizeWindow(): Promise<void> {
   if (!isTauriRuntime()) return;
-  await getCurrentWindow().toggleMaximize();
+  await invoke("toggle_window_size");
 }
 
 export async function closeWindow(): Promise<void> {

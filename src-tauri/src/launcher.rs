@@ -162,18 +162,174 @@ pub fn inspect_game_directory(game_path: &str) -> GameCheckStatus {
     }
 }
 
+/// Parses a GTA SA "Выбор устройства" resolution entry like
+/// `"1920 x 1080 @ 165 (WIDESCREEN)"` or `"1920 x 1080 x 32"`.
+pub fn parse_resolution_entry(text: &str) -> Option<(u32, u32, u32, bool)> {
+    let lower = text.to_lowercase();
+    let is_wide = lower.contains("widescreen") || lower.contains("16:9");
+    let mut nums = Vec::new();
+    let mut cur = String::new();
+    for ch in lower.chars() {
+        if ch.is_ascii_digit() {
+            cur.push(ch);
+        } else if !cur.is_empty() {
+            if let Ok(v) = cur.parse::<u32>() {
+                nums.push(v);
+            }
+            cur.clear();
+        }
+    }
+    if !cur.is_empty() {
+        if let Ok(v) = cur.parse::<u32>() {
+            nums.push(v);
+        }
+    }
+    if nums.len() < 2 {
+        return None;
+    }
+    let w = nums[0];
+    let h = nums[1];
+    if w < 640 || h < 480 {
+        return None;
+    }
+    let third = nums.get(2).copied().unwrap_or(60);
+    let hz = if third >= 45 { third } else { 60 };
+    Some((w, h, hz, is_wide))
+}
+
+/// Picks the best resolution ComboBox index matching the monitor's native (width, height),
+/// preferring exact match -> highest refresh rate -> widescreen.
+pub fn pick_best_resolution_index(items: &[String], native_w: u32, native_h: u32) -> Option<usize> {
+    let mut best_exact: Option<(usize, u32, bool)> = None;
+    let mut best_fallback: Option<(usize, u64, u32)> = None;
+
+    for (idx, item) in items.iter().enumerate() {
+        let Some((w, h, hz, is_wide)) = parse_resolution_entry(item) else {
+            continue;
+        };
+        if w == native_w && h == native_h {
+            let better = match best_exact {
+                None => true,
+                Some((_, best_hz, best_wide)) => {
+                    hz > best_hz || (hz == best_hz && is_wide && !best_wide)
+                }
+            };
+            if better {
+                best_exact = Some((idx, hz, is_wide));
+            }
+        } else if w <= native_w && h <= native_h {
+            let area = u64::from(w) * u64::from(h);
+            let better = match best_fallback {
+                None => true,
+                Some((_, best_area, best_hz)) => {
+                    area > best_area || (area == best_area && hz > best_hz)
+                }
+            };
+            if better {
+                best_fallback = Some((idx, area, hz));
+            }
+        }
+    }
+
+    best_exact
+        .map(|(idx, _, _)| idx)
+        .or_else(|| best_fallback.map(|(idx, _, _)| idx))
+}
+
 #[cfg(windows)]
-fn spawn_monitor_dialog_auto_confirm(target_pid: u32) {
+fn get_primary_monitor_native_mode() -> (u32, u32, u32) {
+    #[repr(C)]
+    struct DevModeW {
+        dm_device_name: [u16; 32],
+        dm_spec_version: u16,
+        dm_driver_version: u16,
+        dm_size: u16,
+        dm_driver_extra: u16,
+        dm_fields: u32,
+        dm_position_x: i32,
+        dm_position_y: i32,
+        dm_display_orientation: u32,
+        dm_display_fixed_output: u32,
+        dm_color: i16,
+        dm_duplex: i16,
+        dm_y_resolution: i16,
+        dm_tt_option: i16,
+        dm_collate: i16,
+        dm_form_name: [u16; 32],
+        dm_log_pixels: u16,
+        dm_bits_per_pel: u32,
+        dm_pels_width: u32,
+        dm_pels_height: u32,
+        dm_display_flags: u32,
+        dm_display_frequency: u32,
+        dm_icm_method: u32,
+        dm_icm_intent: u32,
+        dm_media_type: u32,
+        dm_dither_type: u32,
+        dm_reserved1: u32,
+        dm_reserved2: u32,
+        dm_panning_width: u32,
+        dm_panning_height: u32,
+    }
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn EnumDisplaySettingsW(
+            device_name: *const u16,
+            mode_num: u32,
+            dev_mode: *mut DevModeW,
+        ) -> i32;
+    }
+
+    const ENUM_CURRENT_SETTINGS: u32 = u32::MAX;
+    let mut dm: DevModeW = unsafe { core::mem::zeroed() };
+    dm.dm_size = core::mem::size_of::<DevModeW>() as u16;
+    let ok = unsafe { EnumDisplaySettingsW(core::ptr::null(), ENUM_CURRENT_SETTINGS, &mut dm) };
+    if ok != 0 && dm.dm_pels_width >= 640 && dm.dm_pels_height >= 480 {
+        let hz = if dm.dm_display_frequency >= 50 {
+            dm.dm_display_frequency
+        } else {
+            60
+        };
+        (dm.dm_pels_width, dm.dm_pels_height, hz)
+    } else {
+        (1920, 1080, 60)
+    }
+}
+
+#[cfg(not(windows))]
+fn get_primary_monitor_native_mode() -> (u32, u32, u32) {
+    (1920, 1080, 60)
+}
+
+#[cfg(windows)]
+fn spawn_monitor_dialog_auto_confirm(target_pid: u32, native_w: u32, native_h: u32) {
     type Hwnd = *mut core::ffi::c_void;
+
+    #[repr(C)]
+    struct Rect {
+        left: i32,
+        top: i32,
+        right: i32,
+        bottom: i32,
+    }
 
     #[link(name = "user32")]
     extern "system" {
         fn EnumWindows(cb: unsafe extern "system" fn(Hwnd, isize) -> i32, lparam: isize) -> i32;
+        fn EnumChildWindows(
+            parent: Hwnd,
+            cb: unsafe extern "system" fn(Hwnd, isize) -> i32,
+            lparam: isize,
+        ) -> i32;
         fn GetWindowThreadProcessId(hwnd: Hwnd, pid: *mut u32) -> u32;
         fn IsWindowVisible(hwnd: Hwnd) -> i32;
         fn GetClassNameW(hwnd: Hwnd, buf: *mut u16, max_count: i32) -> i32;
         fn GetWindowTextW(hwnd: Hwnd, buf: *mut u16, max_count: i32) -> i32;
+        fn GetWindowRect(hwnd: Hwnd, rect: *mut Rect) -> i32;
         fn GetDlgItem(hwnd: Hwnd, id: i32) -> Hwnd;
+        fn GetDlgCtrlID(hwnd: Hwnd) -> i32;
+        fn SendMessageW(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> isize;
         fn PostMessageW(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> i32;
     }
 
@@ -217,9 +373,35 @@ fn spawn_monitor_dialog_auto_confirm(target_pid: u32) {
         1
     }
 
+    unsafe extern "system" fn enum_combos_cb(hwnd: Hwnd, lparam: isize) -> i32 {
+        let list = &mut *(lparam as *mut Vec<(i32, Hwnd)>);
+        let mut cls_buf = [0u16; 64];
+        let cls_len = GetClassNameW(hwnd, cls_buf.as_mut_ptr(), cls_buf.len() as i32);
+        if cls_len > 0 {
+            let cls = String::from_utf16_lossy(&cls_buf[..cls_len as usize]);
+            if cls.eq_ignore_ascii_case("ComboBox") {
+                let mut rect = Rect {
+                    left: 0,
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                };
+                GetWindowRect(hwnd, &mut rect);
+                list.push((rect.top, hwnd));
+            }
+        }
+        1
+    }
+
     std::thread::spawn(move || {
         const WM_COMMAND: u32 = 0x0111;
         const IDOK: usize = 1;
+        const CB_GETCOUNT: u32 = 0x0146;
+        const CB_GETLBTEXT: u32 = 0x0148;
+        const CB_GETLBTEXTLEN: u32 = 0x0149;
+        const CB_SETCURSEL: u32 = 0x014E;
+        const CBN_SELCHANGE: usize = 1;
+
         for _ in 0..150 {
             let mut state = SearchState {
                 target_pid,
@@ -228,7 +410,49 @@ fn spawn_monitor_dialog_auto_confirm(target_pid: u32) {
             unsafe {
                 EnumWindows(enum_cb, (&mut state as *mut SearchState) as isize);
                 if !state.found_dialog.is_null() {
-                    PostMessageW(state.found_dialog, WM_COMMAND, IDOK, 0);
+                    let dlg = state.found_dialog;
+                    // Select native desktop resolution (highest Hz, widescreen) in ComboBox #2 before OK
+                    let mut combos: Vec<(i32, Hwnd)> = Vec::new();
+                    EnumChildWindows(
+                        dlg,
+                        enum_combos_cb,
+                        (&mut combos as *mut Vec<(i32, Hwnd)>) as isize,
+                    );
+                    combos.sort_by_key(|(top, _)| *top);
+                    if let Some(&(_, res_combo)) = combos.last() {
+                        let count = SendMessageW(res_combo, CB_GETCOUNT, 0, 0);
+                        if count > 0 && count < 512 {
+                            let mut items = Vec::with_capacity(count as usize);
+                            for i in 0..count as usize {
+                                let len = SendMessageW(res_combo, CB_GETLBTEXTLEN, i, 0);
+                                if len > 0 && len < 256 {
+                                    let mut buf = vec![0u16; (len as usize) + 2];
+                                    let got = SendMessageW(
+                                        res_combo,
+                                        CB_GETLBTEXT,
+                                        i,
+                                        buf.as_mut_ptr() as isize,
+                                    );
+                                    if got > 0 {
+                                        items.push(String::from_utf16_lossy(&buf[..got as usize]));
+                                        continue;
+                                    }
+                                }
+                                items.push(String::new());
+                            }
+                            if let Some(best_idx) =
+                                pick_best_resolution_index(&items, native_w, native_h)
+                            {
+                                SendMessageW(res_combo, CB_SETCURSEL, best_idx, 0);
+                                let ctrl_id = GetDlgCtrlID(res_combo) as usize;
+                                let wp = (CBN_SELCHANGE << 16) | (ctrl_id & 0xFFFF);
+                                SendMessageW(dlg, WM_COMMAND, wp, res_combo as isize);
+                                std::thread::sleep(Duration::from_millis(60));
+                            }
+                        }
+                    }
+
+                    PostMessageW(dlg, WM_COMMAND, IDOK, 0);
                     break;
                 }
             }
@@ -238,21 +462,67 @@ fn spawn_monitor_dialog_auto_confirm(target_pid: u32) {
 }
 
 #[cfg(not(windows))]
-fn spawn_monitor_dialog_auto_confirm(_target_pid: u32) {}
+fn spawn_monitor_dialog_auto_confirm(_target_pid: u32, _native_w: u32, _native_h: u32) {}
 
 #[cfg(windows)]
-fn write_samp_registry(nickname: &str, mem_mb: u32) {
+fn write_samp_and_arizona_registry(
+    nickname: &str,
+    mem_mb: u32,
+    exe_path: &Path,
+    server_ip: &str,
+    server_port: u16,
+    params: &LaunchParams,
+    native_mode: (u32, u32, u32),
+) {
     use winreg::enums::HKEY_CURRENT_USER;
     use winreg::RegKey;
 
-    if let Ok((key, _)) = RegKey::predef(HKEY_CURRENT_USER).create_subkey("Software\\SAMP") {
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+
+    // 1. Update HKCU\Software\SAMP including exact gta_sa_exe so multi-install PCs launch the chosen folder
+    if let Ok((key, _)) = hkcu.create_subkey("Software\\SAMP") {
         let _ = key.set_value("PlayerName", &nickname);
         let _ = key.set_value("mem", &mem_mb);
+        let exe_str = exe_path.to_string_lossy().to_string();
+        let _ = key.set_value("gta_sa_exe", &exe_str);
+    }
+
+    // 2. Sync native primary monitor resolution into ARIZONA GAMES\Settings\arizona.set when skipping monitor dialog
+    if params.skip_monitor_dialog {
+        let (nw, nh, nhz) = native_mode;
+        if let Ok((set_key, _)) =
+            hkcu.create_subkey("Software\\ARIZONA GAMES\\Settings\\arizona.set")
+        {
+            let _ = set_key.set_value("ResolutionWidth", &nw);
+            let _ = set_key.set_value("ResolutionHeight", &nh);
+            let _ = set_key.set_value("ResolutionRefreshRate", &nhz);
+        }
+    }
+
+    // 3. Write in-launcher autologin password to Arizona's native AutoLogin registry keys when configured
+    let pass = params.autologin_password.trim();
+    if params.autologin && !pass.is_empty() {
+        let ip_port = format!("{}:{server_port}", server_ip.trim());
+        if let Ok((ng_key, _)) = hkcu.create_subkey("Software\\ARIZONA GAMES\\NG\\AutoLogin") {
+            let _ = ng_key.set_value(&ip_port, &pass);
+        }
+        if let Ok((legacy_key, _)) = hkcu.create_subkey("Software\\ARIZONA GAMES\\AutoLogin") {
+            let _ = legacy_key.set_value(nickname, &pass);
+        }
     }
 }
 
 #[cfg(not(windows))]
-fn write_samp_registry(_nickname: &str, _mem_mb: u32) {}
+fn write_samp_and_arizona_registry(
+    _nickname: &str,
+    _mem_mb: u32,
+    _exe_path: &Path,
+    _server_ip: &str,
+    _server_port: u16,
+    _params: &LaunchParams,
+    _native_mode: (u32, u32, u32),
+) {
+}
 
 #[tauri::command]
 pub fn check_game_dir(
@@ -277,6 +547,7 @@ pub async fn launch_game_for_state(
     server_number: u32,
     server_ip: String,
     server_port: u16,
+    game_path_override: Option<String>,
 ) -> Result<LaunchResult, String> {
     let clean_nick = sanitize_nickname(&nickname);
     if clean_nick.len() < 3 {
@@ -296,7 +567,7 @@ pub async fn launch_game_for_state(
         });
     }
 
-    let (game_path, launch_params, client_user_id) = {
+    let (stored_game_path, launch_params, client_user_id) = {
         let guard = state
             .config
             .lock()
@@ -307,6 +578,11 @@ pub async fn launch_game_for_state(
             guard.client_user_id.clone(),
         )
     };
+
+    let game_path = game_path_override
+        .map(|s| normalize_game_dir(&s))
+        .filter(|s| !s.is_empty())
+        .unwrap_or(stored_game_path);
 
     let check = inspect_game_directory(&game_path);
     if !check.has_gta_exe {
@@ -329,6 +605,16 @@ pub async fn launch_game_for_state(
     }
 
     crate::playtime::ensure_moonloader_bridge(&check.game_dir, &state.config_dir);
+    crate::playtime::write_autologin_helper_state(
+        &state.config_dir,
+        launch_params.autologin,
+        &clean_nick,
+        &launch_params.autologin_password,
+    );
+
+    let game_dir = PathBuf::from(&check.game_dir);
+    let exe_path = game_dir.join("gta_sa.exe");
+    let native_mode = get_primary_monitor_native_mode();
 
     let args = build_launch_args(
         &server_ip,
@@ -337,10 +623,15 @@ pub async fn launch_game_for_state(
         &launch_params,
         &client_user_id,
     );
-    write_samp_registry(&clean_nick, launch_params.memory_mb);
-
-    let game_dir = PathBuf::from(&check.game_dir);
-    let exe_path = game_dir.join("gta_sa.exe");
+    write_samp_and_arizona_registry(
+        &clean_nick,
+        launch_params.memory_mb,
+        &exe_path,
+        &server_ip,
+        server_port,
+        &launch_params,
+        native_mode,
+    );
 
     let mut command = std::process::Command::new(&exe_path);
     command.args(&args).current_dir(&game_dir);
@@ -365,7 +656,7 @@ pub async fn launch_game_for_state(
 
     let pid = child.id();
     if launch_params.skip_monitor_dialog {
-        spawn_monitor_dialog_auto_confirm(pid);
+        spawn_monitor_dialog_auto_confirm(pid, native_mode.0, native_mode.1);
     }
 
     tokio::time::sleep(Duration::from_millis(600)).await;
@@ -391,6 +682,7 @@ pub async fn launch_game_for_state(
             .config
             .lock()
             .map_err(|_| "Ошибка блокировки конфига".to_string())?;
+        guard.game_path = check.game_dir.clone();
         guard.nickname = clean_nick.clone();
         guard.selected_server = server_number;
         let _ = save_config_atomic(&state.config_path, &guard);
@@ -410,8 +702,17 @@ pub async fn start_game(
     server_number: u32,
     server_ip: String,
     server_port: u16,
+    game_path: Option<String>,
 ) -> Result<LaunchResult, String> {
-    launch_game_for_state(&state, nickname, server_number, server_ip, server_port).await
+    launch_game_for_state(
+        &state,
+        nickname,
+        server_number,
+        server_ip,
+        server_port,
+        game_path,
+    )
+    .await
 }
 
 #[tauri::command]
@@ -481,6 +782,7 @@ mod tests {
             memory_mb: 2048,
             widescreen: true,
             autologin: true,
+            autologin_password: String::new(),
             window_mode: true,
             old_window: false,
             enable_grass: true,
@@ -554,5 +856,18 @@ mod tests {
     fn validates_cdn_fallback() {
         assert_eq!(validate_cdn("2,1,3"), "2,1,3");
         assert_eq!(validate_cdn("bad;cmd"), "1,1,1");
+    }
+
+    #[test]
+    fn picks_exact_full_hd_highest_refresh_rate_in_device_dialog() {
+        let items = vec![
+            "800 x 600 @ 60".to_string(),
+            "1280 x 720 @ 60 (WIDESCREEN)".to_string(),
+            "1920 x 1080 @ 60 (WIDESCREEN)".to_string(),
+            "1920 x 1080 @ 165 (WIDESCREEN)".to_string(),
+            "1600 x 900 @ 144 (WIDESCREEN)".to_string(),
+        ];
+        assert_eq!(pick_best_resolution_index(&items, 1920, 1080), Some(3));
+        assert_eq!(pick_best_resolution_index(&items, 1280, 720), Some(1));
     }
 }

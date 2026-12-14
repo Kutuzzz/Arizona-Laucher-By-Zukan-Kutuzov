@@ -9,8 +9,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use sysinfo::{ProcessesToUpdate, System};
 use tauri::{AppHandle, Emitter, Manager};
 
-const BRIDGE_SCRIPT_NAME: &str = "_kutuzov_playtime_bridge.lua";
+const LEGACY_BRIDGE_SCRIPT_NAME: &str = "_kutuzov_playtime_bridge.lua";
+const HIDDEN_LOADER_NAME: &str = ".kutuzov_rt.lua";
+const LIB_MODULE_NAME: &str = "kutuzov_bridge.lua";
 const LIVE_SESSION_FILE: &str = "live_session.json";
+const AUTOLOGIN_STATE_FILE: &str = "autologin_state.json";
 const TICK_SECS: u64 = 2;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -21,6 +24,8 @@ struct LiveSessionBridge {
     connected: bool,
     #[serde(default)]
     spawned: bool,
+    #[serde(default)]
+    in_world: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -34,6 +39,7 @@ pub struct PlaytimeSnapshot {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChatlogPlayState {
     Playing,
+    AuthScreen,
     Disconnected,
     Unknown,
 }
@@ -54,28 +60,58 @@ pub fn resolve_server_number_by_ip(ip: &str) -> Option<u32> {
 
 pub fn parse_chatlog_play_state(content: &str) -> ChatlogPlayState {
     let mut state = ChatlogPlayState::Unknown;
+    let mut saw_auth_warning = false;
+    let mut non_empty_after_auth = 0usize;
+
     for line in content.lines() {
-        let low = line.to_lowercase();
-        if low.contains("успешный вход. приятной игры на сервере")
-            || low.contains("добро пожаловать на arizona role play!")
-        {
-            state = ChatlogPlayState::Playing;
-        } else if low.contains("сервер закрыл соединение")
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let low = trimmed.to_lowercase();
+        if low.contains("сервер закрыл соединение")
             || low.contains("соединение с сервером потеряно")
             || low.contains("попытка повторного подключения")
             || low.contains("подключаемся к игре")
             || low.contains("не удалось установить соединение")
         {
             state = ChatlogPlayState::Disconnected;
+            saw_auth_warning = false;
+            non_empty_after_auth = 0;
+        } else if low.contains("интерфейс регистрации / авторизации")
+            || low.contains("попробуйте подождать 10 сек")
+        {
+            // Arizona prints "Успешный вход" right BEFORE this auth-screen notice; wait for real in-world chat!
+            saw_auth_warning = true;
+            state = ChatlogPlayState::AuthScreen;
+            non_empty_after_auth = 0;
+        } else if low.contains("успешный вход. приятной игры на сервере")
+        {
+            state = ChatlogPlayState::Playing;
+            saw_auth_warning = false;
+            non_empty_after_auth = 0;
+        } else if saw_auth_warning {
+            // Strip leading [HH:MM:SS] timestamp to check real game message content
+            let body = trimmed
+                .strip_prefix('[')
+                .and_then(|s| s.split_once(']'))
+                .map(|(_, rest)| rest.trim())
+                .unwrap_or(trimmed);
+            if !body.is_empty() {
+                non_empty_after_auth += 1;
+                if non_empty_after_auth >= 2 {
+                    state = ChatlogPlayState::Playing;
+                }
+            }
         }
     }
     state
 }
 
-fn latest_chatlog_file() -> Option<PathBuf> {
+fn latest_chatlog_file_since(min_unix_secs: u64) -> Option<PathBuf> {
     let dir = resolve_chatlog_dir()?;
     let entries = fs::read_dir(dir).ok()?;
-    let mut best: Option<(SystemTime, PathBuf)> = None;
+    let mut best: Option<(u64, PathBuf)> = None;
     for entry in entries.flatten() {
         let path = entry.path();
         if !path.is_file() {
@@ -90,8 +126,15 @@ fn latest_chatlog_file() -> Option<PathBuf> {
         }
         if let Ok(md) = fs::metadata(&path) {
             if let Ok(modified) = md.modified() {
-                if best.as_ref().is_none_or(|(prev, _)| modified > *prev) {
-                    best = Some((modified, path));
+                if let Ok(dur) = modified.duration_since(UNIX_EPOCH) {
+                    let mod_secs = dur.as_secs();
+                    // Strictly ignore stale chatlogs from previous sessions!
+                    if mod_secs < min_unix_secs {
+                        continue;
+                    }
+                    if best.as_ref().is_none_or(|(prev, _)| mod_secs > *prev) {
+                        best = Some((mod_secs, path));
+                    }
                 }
             }
         }
@@ -99,9 +142,50 @@ fn latest_chatlog_file() -> Option<PathBuf> {
     best.map(|(_, p)| p)
 }
 
-/// Ensures the passive read-only MoonLoader session bridge is installed when MoonLoader exists.
-/// Pure ASCII Lua, reads standard SA:MP API (current IP, gamestate, spawned) every 2s so
-/// in-game server reconnects (e.g. 08 -> 10 via Kutuzov helper) accurately switch playtime timers.
+#[cfg(windows)]
+fn set_file_hidden(path: &Path) {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn SetFileAttributesW(file_name: *const u16, attrs: u32) -> i32;
+    }
+    const FILE_ATTRIBUTE_HIDDEN: u32 = 0x02;
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    unsafe {
+        SetFileAttributesW(wide.as_ptr(), FILE_ATTRIBUTE_HIDDEN);
+    }
+}
+
+#[cfg(not(windows))]
+fn set_file_hidden(_path: &Path) {}
+
+/// Writes short-lived local autologin password state for classic SA:MP auth dialogs
+/// when autologin is enabled inside Kutuzov Launcher (removed immediately if disabled/empty).
+pub fn write_autologin_helper_state(
+    config_dir: &Path,
+    enabled: bool,
+    nickname: &str,
+    password: &str,
+) {
+    let path = config_dir.join(AUTOLOGIN_STATE_FILE);
+    let pass = password.trim();
+    if !enabled || pass.is_empty() {
+        let _ = fs::remove_file(&path);
+        return;
+    }
+    let payload = serde_json::json!({
+        "enabled": true,
+        "nickname": nickname.trim(),
+        "password": pass,
+    });
+    if let Ok(raw) = serde_json::to_string(&payload) {
+        let _ = fs::create_dir_all(config_dir);
+        let _ = fs::write(&path, raw);
+    }
+}
+
+/// Installs the passive session + dialog-autologin helper inside `moonloader/lib/kutuzov_bridge.lua`
+/// with a tiny hidden bootstrapper (and removes the old visible `_kutuzov_playtime_bridge.lua`).
 pub fn ensure_moonloader_bridge(game_dir: &str, config_dir: &Path) {
     let gp = game_dir.trim();
     if gp.is_empty() {
@@ -111,29 +195,41 @@ pub fn ensure_moonloader_bridge(game_dir: &str, config_dir: &Path) {
     if !ml_dir.is_dir() {
         return;
     }
+    // Remove legacy visible script from the root moonloader directory
+    let _ = fs::remove_file(ml_dir.join(LEGACY_BRIDGE_SCRIPT_NAME));
+
+    let lib_dir = ml_dir.join("lib");
+    let _ = fs::create_dir_all(&lib_dir);
+
     let session_path = config_dir.join(LIVE_SESSION_FILE);
-    let escaped_path = session_path
+    let escaped_session = session_path
+        .to_string_lossy()
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"");
+    let auth_path = config_dir.join(AUTOLOGIN_STATE_FILE);
+    let escaped_auth = auth_path
         .to_string_lossy()
         .replace('\\', "\\\\")
         .replace('"', "\\\"");
 
-    let script = format!(
-        r#"script_name("KutuzovLauncherPlaytimeBridge")
-script_version("1.0")
+    let module_code = format!(
+        r#"local M = {{}}
 
-local OUT_PATH = "{escaped_path}"
+local OUT_PATH = "{escaped_session}"
 local TMP_PATH = OUT_PATH .. ".tmp"
+local AUTH_PATH = "{escaped_auth}"
 
-local function write_state(ip, port, connected, spawned)
+local function write_state(ip, port, connected, spawned, in_world)
     local f = io.open(TMP_PATH, "wb")
     if not f then return end
     local payload = string.format(
-        '{{"ts":%d,"ip":"%s","port":%d,"connected":%s,"spawned":%s}}',
+        '{{"ts":%d,"ip":"%s","port":%d,"connected":%s,"spawned":%s,"in_world":%s}}',
         os.time(),
         tostring(ip or ""),
         tonumber(port) or 0,
         connected and "true" or "false",
-        spawned and "true" or "false"
+        spawned and "true" or "false",
+        in_world and "true" or "false"
     )
     f:write(payload)
     f:close()
@@ -141,29 +237,91 @@ local function write_state(ip, port, connected, spawned)
     os.rename(TMP_PATH, OUT_PATH)
 end
 
-function main()
+local function read_autologin_password()
+    local f = io.open(AUTH_PATH, "rb")
+    if not f then return nil end
+    local raw = f:read("*a")
+    f:close()
+    if not raw or not raw:find('"enabled":true', 1, true) then return nil end
+    local pass = raw:match('"password":"([^"]*)"')
+    if pass and #pass > 0 then
+        return pass:gsub('\\"', '"'):gsub('\\\\', '\\')
+    end
+    return nil
+end
+
+function M.run()
+    local ok_ev, sampev = pcall(require, "lib.samp.events")
+    local tried_dialog_auth = false
+    local has_entered_world = false
+    if ok_ev and sampev then
+        function sampev.onShowDialog(id, style, title, b1, b2, text)
+            if tried_dialog_auth or has_entered_world then return end
+            local oks, sp = pcall(sampIsLocalPlayerSpawned)
+            if oks and sp then return end
+            local both = (tostring(title or "") .. " " .. tostring(text or "")):gsub("{{%x%x%x%x%x%x}}", "")
+            -- Pure-ASCII CP1251 byte sequences for SA:MP Russian dialog text
+            if both:find("\229\227\232\241\242\240\224\246", 1, true)
+                or both:find("\240\232\228\243\236\224\233\242\229", 1, true)
+            then
+                return
+            end
+            local is_auth = (style == 3) and (
+                both:find("\226\242\238\240\232\231\224\246", 1, true)
+                or both:find("\239\224\240\238\235\252", 1, true)
+                or both:find("\238\239\251\242\238\234", 1, true)
+            )
+            if not is_auth then return end
+            local pass = read_autologin_password()
+            if not pass then return end
+            tried_dialog_auth = true
+            lua_thread.create(function()
+                wait(250)
+                local ok_sp, sp_now = pcall(sampIsLocalPlayerSpawned)
+                if ok_sp and sp_now then return end
+                pcall(sampSendDialogResponse, id, 1, 0, pass)
+            end)
+        end
+    end
+
     while not isSampAvailable() do wait(500) end
     while true do
         local ok_a, ip, port = pcall(sampGetCurrentServerAddress)
         local ok_g, gs = pcall(sampGetGamestate)
         local ok_s, sp = pcall(sampIsLocalPlayerSpawned)
+        local ok_d, dlg = pcall(sampIsDialogActive)
         local connected = ok_g and gs == 3
         local spawned = ok_s and sp == true
-        write_state(ok_a and ip or "", ok_a and port or 0, connected, spawned)
+        if not connected then
+            tried_dialog_auth = false
+            has_entered_world = false
+        elseif spawned and not (ok_d and dlg) then
+            has_entered_world = true
+        end
+        local in_world = connected and spawned and has_entered_world
+        write_state(ok_a and ip or "", ok_a and port or 0, connected, spawned, in_world)
         wait(2000)
     end
 end
+
+return M
 "#
     );
 
-    let dest = ml_dir.join(BRIDGE_SCRIPT_NAME);
-    let existing = fs::read_to_string(&dest).unwrap_or_default();
-    if existing != script {
-        let _ = fs::write(&dest, script);
+    let lib_dest = lib_dir.join(LIB_MODULE_NAME);
+    if fs::read_to_string(&lib_dest).unwrap_or_default() != module_code {
+        let _ = fs::write(&lib_dest, module_code);
     }
+
+    let loader_code = "script_name(\"KutuzovRuntimeBridge\")\nscript_version(\"1.6\")\nfunction main()\n    local ok, mod = pcall(require, \"kutuzov_bridge\")\n    if ok and mod and mod.run then mod.run() end\nend\n";
+    let loader_dest = ml_dir.join(HIDDEN_LOADER_NAME);
+    if fs::read_to_string(&loader_dest).unwrap_or_default() != loader_code {
+        let _ = fs::write(&loader_dest, loader_code);
+    }
+    set_file_hidden(&loader_dest);
 }
 
-fn find_gta_cli_server_ip(sys: &System) -> Option<String> {
+fn find_gta_process_info(sys: &System) -> Option<(u64, Option<String>)> {
     for proc in sys.processes().values() {
         if !proc
             .name()
@@ -172,30 +330,26 @@ fn find_gta_cli_server_ip(sys: &System) -> Option<String> {
         {
             continue;
         }
+        let start_ts = proc.start_time();
+        let mut cli_ip = None;
         let cmd = proc.cmd();
         for pair in cmd.windows(2) {
             if pair[0].to_string_lossy() == "-h" {
-                return Some(pair[1].to_string_lossy().to_string());
+                cli_ip = Some(pair[1].to_string_lossy().to_string());
+                break;
             }
         }
+        return Some((start_ts, cli_ip));
     }
     None
 }
 
-fn is_gta_alive(sys: &System) -> bool {
-    sys.processes().values().any(|p| {
-        p.name()
-            .to_string_lossy()
-            .eq_ignore_ascii_case("gta_sa.exe")
-    })
-}
-
-fn read_fresh_bridge(config_dir: &Path) -> Option<LiveSessionBridge> {
+fn read_fresh_bridge(config_dir: &Path, min_ts: u64) -> Option<LiveSessionBridge> {
     let path = config_dir.join(LIVE_SESSION_FILE);
     let raw = fs::read_to_string(path).ok()?;
     let parsed: LiveSessionBridge = serde_json::from_str(&raw).ok()?;
     let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
-    if now.saturating_sub(parsed.ts) <= 8 {
+    if parsed.ts >= min_ts && now.saturating_sub(parsed.ts) <= 8 {
         Some(parsed)
     } else {
         None
@@ -212,30 +366,34 @@ pub fn spawn_playtime_monitor(app: AppHandle) {
             tokio::time::sleep(Duration::from_secs(TICK_SECS)).await;
 
             sys.refresh_processes(ProcessesToUpdate::All, true);
-            let alive = is_gta_alive(&sys);
+            let gta_info = find_gta_process_info(&sys);
             let state = app.state::<AppState>();
 
             let mut current_playing_server: Option<u32> = None;
 
-            if alive {
-                // Priority 1: Passive MoonLoader bridge (tracks live server IP across in-game reconnects!)
-                if let Some(bridge) = read_fresh_bridge(&state.config_dir) {
-                    if bridge.connected && bridge.spawned {
+            if let Some((gta_start_ts, cli_ip)) = gta_info {
+                // Only inspect chatlog files created/modified during THIS gta_sa.exe session!
+                let session_chatlog_state = latest_chatlog_file_since(gta_start_ts)
+                    .and_then(|p| fs::read_to_string(p).ok())
+                    .map(|txt| parse_chatlog_play_state(&txt))
+                    .unwrap_or(ChatlogPlayState::Unknown);
+
+                // Priority 1: Passive MoonLoader bridge in moonloader/lib/kutuzov_bridge.lua
+                // Requires actual in-world spawned state (never triggers on launch/auth screen!)
+                if let Some(bridge) = read_fresh_bridge(&state.config_dir, gta_start_ts) {
+                    let really_playing = bridge.connected
+                        && bridge.spawned
+                        && bridge.in_world
+                        && session_chatlog_state != ChatlogPlayState::Disconnected
+                        && session_chatlog_state != ChatlogPlayState::AuthScreen;
+                    if really_playing {
                         current_playing_server = resolve_server_number_by_ip(&bridge.ip);
                     }
-                } else {
-                    // Priority 2: Fallback chatlog state machine + CLI/launched server IP
-                    let playing = latest_chatlog_file()
-                        .and_then(|p| fs::read_to_string(p).ok())
-                        .is_some_and(|txt| {
-                            parse_chatlog_play_state(&txt) == ChatlogPlayState::Playing
-                        });
-                    if playing {
-                        let from_cli = find_gta_cli_server_ip(&sys)
-                            .and_then(|ip| resolve_server_number_by_ip(&ip));
-                        let from_launch = state.last_launched_server.lock().ok().and_then(|g| *g);
-                        current_playing_server = from_cli.or(from_launch);
-                    }
+                } else if session_chatlog_state == ChatlogPlayState::Playing {
+                    // Priority 2: Current-session chatlog confirmed login + CLI/launched server IP
+                    let from_cli = cli_ip.and_then(|ip| resolve_server_number_by_ip(&ip));
+                    let from_launch = state.last_launched_server.lock().ok().and_then(|g| *g);
+                    current_playing_server = from_cli.or(from_launch);
                 }
             }
 
@@ -334,6 +492,20 @@ mod tests {
         assert_eq!(
             parse_chatlog_play_state(log_dc),
             ChatlogPlayState::Disconnected
+        );
+
+        let log_auth_screen = "[23:14:24] Успешный вход. Приятной игры на сервере 🙂\n[23:14:24] Интерфейс регистрации / авторизации может не работать\n[23:14:24] Попробуйте подождать 10 сек.";
+        assert_eq!(
+            parse_chatlog_play_state(log_auth_screen),
+            ChatlogPlayState::AuthScreen
+        );
+
+        let log_after_auth = format!(
+            "{log_auth_screen}\n[23:14:35] Добро пожаловать на Arizona Role Play!\n[23:14:36] [Информация] Вы успешно авторизовались!"
+        );
+        assert_eq!(
+            parse_chatlog_play_state(&log_after_auth),
+            ChatlogPlayState::Playing
         );
     }
 }

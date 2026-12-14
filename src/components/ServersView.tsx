@@ -53,17 +53,18 @@ function formatPlaytime(totalSecs: number): string {
 
 function ServerEmblem({ srv, size }: { srv: ServerInfo; size: number }) {
   const [imgFailed, setImgFailed] = useState(false);
+  const showImg = Boolean(srv.iconUrl) && !imgFailed;
 
   return (
     <span
-      className="s2-emblem-circle"
+      className={`s2-emblem-circle ${showImg ? "has-img" : ""}`}
       style={{
         width: size,
         height: size,
         fontSize: Math.max(10, Math.round(size * 0.34)),
       }}
     >
-      {srv.iconUrl && !imgFailed ? (
+      {showImg ? (
         <img
           src={srv.iconUrl}
           alt={srv.name}
@@ -224,7 +225,7 @@ export function ServersView({
                   <div className="s2-item-meta">
                     <div className="s2-item-title-row">
                       <span className="s2-item-num tabular">
-                        {srv.isViceCity ? "VC" : `#${padNum(srv.number)}`}
+                        {srv.isViceCity ? "VC" : `№${padNum(srv.number)}`}
                       </span>
                       <span className="s2-item-name">{srv.name}</span>
                       {srv.password && (
@@ -256,7 +257,7 @@ export function ServersView({
                   <div className="s2-detail-kicker tabular">
                     {activeServer.isViceCity
                       ? "VICE CITY · ОНЛАЙН"
-                      : `СЕРВЕР #${padNum(activeServer.number)} · ОНЛАЙН`}
+                      : `СЕРВЕР №${padNum(activeServer.number)} · ОНЛАЙН`}
                   </div>
                   <h3 className="s2-detail-title">{activeServer.name}</h3>
                 </div>

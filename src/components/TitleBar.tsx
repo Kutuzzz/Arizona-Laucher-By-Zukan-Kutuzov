@@ -104,7 +104,7 @@ export function TitleBar({ winterMode }: TitleBarProps) {
           <button
             type="button"
             className="win-btn"
-            title="Развернуть"
+            title="Переключить размер окна"
             onClick={() => void toggleMaximizeWindow()}
           >
             <Square size={11} strokeWidth={1.8} />

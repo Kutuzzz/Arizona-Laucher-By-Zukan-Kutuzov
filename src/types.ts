@@ -17,6 +17,7 @@ export interface LaunchParams {
   memoryMb: number;
   widescreen: boolean;
   autologin: boolean;
+  autologinPassword: string;
   windowMode: boolean;
   oldWindow: boolean;
   enableGrass: boolean;

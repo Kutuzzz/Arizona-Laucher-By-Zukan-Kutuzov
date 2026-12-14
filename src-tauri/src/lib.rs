@@ -18,14 +18,27 @@ use tauri::{
 
 const TRAY_ID: &str = "main-tray";
 
+const BASE_WIDTH: f64 = 1024.0;
+const BASE_HEIGHT: f64 = 600.0;
+const EXPANDED_WIDTH: f64 = 1200.0;
+const EXPANDED_HEIGHT: f64 = 720.0;
+
 fn apply_window_mode(window: &tauri::WebviewWindow, compact: bool) {
     let _ = window.unmaximize();
     if compact {
         let _ = window.set_min_size(Some(Size::Logical(LogicalSize::new(420.0, 440.0))));
+        let _ = window.set_max_size(Some(Size::Logical(LogicalSize::new(460.0, 520.0))));
         let _ = window.set_size(Size::Logical(LogicalSize::new(440.0, 476.0)));
     } else {
-        let _ = window.set_min_size(Some(Size::Logical(LogicalSize::new(1024.0, 600.0))));
-        let _ = window.set_size(Size::Logical(LogicalSize::new(1200.0, 720.0)));
+        let _ = window.set_min_size(Some(Size::Logical(LogicalSize::new(
+            BASE_WIDTH,
+            BASE_HEIGHT,
+        ))));
+        let _ = window.set_max_size(Some(Size::Logical(LogicalSize::new(
+            EXPANDED_WIDTH,
+            EXPANDED_HEIGHT,
+        ))));
+        let _ = window.set_size(Size::Logical(LogicalSize::new(BASE_WIDTH, BASE_HEIGHT)));
     }
     let _ = window.center();
 }
@@ -33,6 +46,25 @@ fn apply_window_mode(window: &tauri::WebviewWindow, compact: bool) {
 #[tauri::command]
 fn set_compact_mode(window: tauri::WebviewWindow, compact: bool) {
     apply_window_mode(&window, compact);
+}
+
+#[tauri::command]
+fn toggle_window_size(window: tauri::WebviewWindow) {
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let logical_w = window
+        .inner_size()
+        .map(|s| f64::from(s.width) / scale)
+        .unwrap_or(BASE_WIDTH);
+    let _ = window.unmaximize();
+    if logical_w < 1120.0 {
+        let _ = window.set_size(Size::Logical(LogicalSize::new(
+            EXPANDED_WIDTH,
+            EXPANDED_HEIGHT,
+        )));
+    } else {
+        let _ = window.set_size(Size::Logical(LogicalSize::new(BASE_WIDTH, BASE_HEIGHT)));
+    }
+    let _ = window.center();
 }
 
 fn resolve_server_ip_and_name(server_number: u32) -> (String, String) {
@@ -116,9 +148,15 @@ fn handle_tray_quick_launch(app: &tauri::AppHandle, idx: usize) {
     let app_handle = app.clone();
     tauri::async_runtime::spawn(async move {
         let state = app_handle.state::<AppState>();
-        if let Ok(res) =
-            launcher::launch_game_for_state(&state, login.nickname, login.server_number, ip, 7777)
-                .await
+        if let Ok(res) = launcher::launch_game_for_state(
+            &state,
+            login.nickname,
+            login.server_number,
+            ip,
+            7777,
+            None,
+        )
+        .await
         {
             let _ = app_handle.emit("tray-launch-result", res);
         }
@@ -238,6 +276,7 @@ pub fn run() {
             chatlog::open_chatlog_folder,
             playtime::get_playtime_snapshot,
             set_compact_mode,
+            toggle_window_size,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Arizona Launcher by Kutuzov");

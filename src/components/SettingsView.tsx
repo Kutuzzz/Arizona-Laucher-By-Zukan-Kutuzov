@@ -1,4 +1,14 @@
-import { CheckCircle2, Download, FolderOpen, Loader2, RefreshCw, X } from "lucide-react";
+import {
+  CheckCircle2,
+  Download,
+  Eye,
+  EyeOff,
+  FolderOpen,
+  Loader2,
+  RefreshCw,
+  X,
+} from "lucide-react";
+import { useEffect, useState } from "react";
 import type {
   GameCheckStatus,
   GameUpdateCheckResult,
@@ -18,7 +28,7 @@ interface SettingsViewProps {
   updateBusy: "idle" | "checking" | "installing";
   onUpdateConfig: (next: LauncherConfig) => void;
   onPickGameDir: () => void;
-  onRecheckGame: () => void;
+  onRecheckGame: (pathOverride?: string) => void;
   onOpenGameFolder: () => void;
   onCheckUpdates: () => void;
   onInstallUpdates: () => void;
@@ -29,37 +39,77 @@ interface SettingsViewProps {
 
 const MEMORY_OPTIONS = [1024, 2048, 3072, 4096];
 
-const LAUNCH_FLAG_ITEMS: Array<{ key: keyof LaunchParams; label: string; hint?: string }> = [
+const LAUNCH_FLAG_ITEMS: Array<{ key: keyof LaunchParams; label: string; hint: string }> = [
   {
     key: "skipMonitorDialog",
     label: "Пропускать выбор монитора",
-    hint: "Без окна выбора экрана и разрешения на 2+ мониторах",
+    hint: "Автоматически выбирает родное разрешение экрана и закрывает окно «Выбор устройства» на 2+ мониторах",
   },
   {
     key: "autologin",
     label: "Автологин",
-    hint: "Введите пароль 1 раз в игре — Arizona сохранит его сама (-x)",
+    hint: "Автоматический вход в аккаунт по паролю, указанному ниже в лаунчере",
   },
   {
     key: "weakPcLdo",
     label: "Режим слабого ПК",
-    hint: "Упрощённые текстуры и графика для слабых ПК (-t)",
+    hint: "Включает упрощённые текстуры и графику для повышения FPS (-t)",
   },
   {
     key: "newGraphics",
     label: "Новые текстуры",
-    hint: "Улучшенная графика и деревья (-trees_new)",
+    hint: "Включает обновлённые текстуры и растительность Arizona RP (-trees_new)",
   },
-  { key: "preloadLdo", label: "Предзагрузка", hint: "Оптимизация подгрузки моделей (-ldo)" },
-  { key: "widescreen", label: "Широкий экран" },
-  { key: "windowMode", label: "Оконный режим" },
-  { key: "oldWindow", label: "Старое окно" },
-  { key: "enableGrass", label: "Растительность" },
-  { key: "authCefEnable", label: "CEF-авторизация" },
-  { key: "oldResolution", label: "Устаревшие разрешения" },
-  { key: "allowHdr", label: "HDR-разрешение" },
-  { key: "seasons", label: "Времена года" },
-  { key: "showDialogIds", label: "ID диалогов" },
+  {
+    key: "preloadLdo",
+    label: "Предзагрузка",
+    hint: "Оптимизирует подгрузку моделей и объектов для снижения нагрузки на диск (-ldo)",
+  },
+  {
+    key: "widescreen",
+    label: "Широкий экран",
+    hint: "Адаптирует угол обзора и интерфейс под широкоформатные мониторы 16:9 / 21:9",
+  },
+  {
+    key: "windowMode",
+    label: "Оконный режим",
+    hint: "Запускает игру в обычном изменяемом окне Windows",
+  },
+  {
+    key: "oldWindow",
+    label: "Старое окно",
+    hint: "Использует классический оконный режим старого движка GTA SA",
+  },
+  {
+    key: "enableGrass",
+    label: "Растительность",
+    hint: "Включает дополнительную траву и растительность в игровом мире",
+  },
+  {
+    key: "authCefEnable",
+    label: "CEF-авторизация",
+    hint: "Использует современное окно авторизации Arizona RP вместо классического диалога SA:MP",
+  },
+  {
+    key: "oldResolution",
+    label: "Устаревшие разрешения",
+    hint: "Разрешает выбор 16-битных и устаревших видеорежимов (-16bpp)",
+  },
+  {
+    key: "allowHdr",
+    label: "HDR-разрешение",
+    hint: "Включает поддержку расширенного динамического диапазона HDR",
+  },
+  {
+    key: "seasons",
+    label: "Времена года",
+    hint: "Включает сезонные эффекты погоды и окружения в игре",
+  },
+  {
+    key: "showDialogIds",
+    label: "ID диалогов",
+    hint: "Отображает технические номера SA:MP-диалогов в их заголовках",
+  },
 ];
 
 function formatBytes(bytes: number): string {
@@ -86,6 +136,34 @@ export function SettingsView({
   onToggleCompactMode,
   onToggleOfficialSettingsSync,
 }: SettingsViewProps) {
+  const [gamePathDraft, setGamePathDraft] = useState(config.gamePath);
+  const [passwordDraft, setPasswordDraft] = useState(config.launchParams.autologinPassword ?? "");
+  const [showPass, setShowPass] = useState(false);
+
+  useEffect(() => {
+    setGamePathDraft(config.gamePath);
+  }, [config.gamePath]);
+
+  useEffect(() => {
+    setPasswordDraft(config.launchParams.autologinPassword ?? "");
+  }, [config.launchParams.autologinPassword]);
+
+  const commitGamePath = () => {
+    const trimmed = gamePathDraft.trim();
+    if (trimmed !== config.gamePath) {
+      onUpdateConfig({ ...config, gamePath: trimmed });
+    }
+  };
+
+  const commitPassword = () => {
+    if (passwordDraft !== (config.launchParams.autologinPassword ?? "")) {
+      onUpdateConfig({
+        ...config,
+        launchParams: { ...config.launchParams, autologinPassword: passwordDraft },
+      });
+    }
+  };
+
   function updateLaunchParam<K extends keyof LaunchParams>(key: K, value: LaunchParams[K]) {
     const nextParams: LaunchParams = { ...config.launchParams, [key]: value };
     if (key === "windowMode" && value === true) {
@@ -117,7 +195,7 @@ export function SettingsView({
       <div className="panel-header">
         <div>
           <h2 className="panel-title">Настройки лаунчера</h2>
-          <p className="panel-subtitle">Arizona Launcher by Kutuzov · v1.5.0</p>
+          <p className="panel-subtitle">Arizona Launcher by Kutuzov · v1.6.0</p>
         </div>
       </div>
 
@@ -142,14 +220,27 @@ export function SettingsView({
                   spellCheck={false}
                   style={{ fontSize: 12.5 }}
                   placeholder="C:\Games\Arizona launcher"
-                  value={config.gamePath}
-                  onChange={(e) => onUpdateConfig({ ...config, gamePath: e.target.value })}
+                  value={gamePathDraft}
+                  onChange={(e) => setGamePathDraft(e.target.value)}
+                  onBlur={commitGamePath}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      commitGamePath();
+                    }
+                  }}
                 />
               </div>
               <button type="button" className="btn-accent-sm" onClick={onPickGameDir}>
                 Выбрать папку
               </button>
-              <button type="button" className="btn-ghost" onClick={onRecheckGame}>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => {
+                  commitGamePath();
+                  onRecheckGame(gamePathDraft.trim());
+                }}
+              >
                 <RefreshCw size={13} />
                 <span>Проверить</span>
               </button>
@@ -232,16 +323,18 @@ export function SettingsView({
           </div>
 
           <div className="settings-section">
-            <span className="section-heading">Параметры запуска gta_sa.exe</span>
+            <span className="section-heading">Параметры запуска</span>
 
-            <div className="toggle-row">
-              <div>
-                <div style={{ fontWeight: 500 }}>Брать настройки из официального лаунчера</div>
-                <div style={{ fontSize: 11.5, color: "var(--text-secondary)", marginTop: 2 }}>
-                  Подтягивает настройки официального лаунчера по умолчанию; любые правки здесь
-                  сохраняются поверх них
-                </div>
-              </div>
+            <div className="toggle-row launch-tile">
+              <span className="setting-tip-trigger">
+                <span className="setting-tip-label" style={{ fontWeight: 500 }}>
+                  Брать настройки из официального лаунчера
+                </span>
+                <span className="setting-tip-bubble">
+                  Подтягивает параметры официального лаунчера по умолчанию; любые изменения здесь
+                  сохраняются поверх них (папка игры не перезаписывается)
+                </span>
+              </span>
               <button
                 type="button"
                 className={`switch-btn ${config.useOfficialSettings ? "on" : ""}`}
@@ -269,18 +362,15 @@ export function SettingsView({
             </div>
 
             <div className="toggle-grid">
-              {LAUNCH_FLAG_ITEMS.map((item) => {
+              {LAUNCH_FLAG_ITEMS.map((item, idx) => {
                 const enabled = Boolean(config.launchParams[item.key]);
+                const rightCol = idx % 2 === 1;
                 return (
-                  <div key={item.key} className="toggle-row">
-                    <div>
-                      <div>{item.label}</div>
-                      {item.hint && (
-                        <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2 }}>
-                          {item.hint}
-                        </div>
-                      )}
-                    </div>
+                  <div key={item.key} className="toggle-row launch-tile">
+                    <span className={`setting-tip-trigger ${rightCol ? "align-right" : ""}`}>
+                      <span className="setting-tip-label">{item.label}</span>
+                      <span className="setting-tip-bubble">{item.hint}</span>
+                    </span>
                     <button
                       type="button"
                       className={`switch-btn ${enabled ? "on" : ""}`}
@@ -292,6 +382,45 @@ export function SettingsView({
                 );
               })}
             </div>
+
+            {config.launchParams.autologin && (
+              <div className="autologin-pass-row">
+                <span className="setting-tip-trigger">
+                  <span className="dock-field-label" style={{ marginBottom: 0 }}>
+                    Пароль для автологина
+                  </span>
+                  <span className="setting-tip-bubble">
+                    Введённый пароль передаётся в автологин Arizona RP при запуске игры
+                  </span>
+                </span>
+                <div className="autologin-pass-controls">
+                  <div className="dock-input-wrap" style={{ flex: 1, height: 36 }}>
+                    <input
+                      type={showPass ? "text" : "password"}
+                      className="dock-input"
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="Введите пароль от аккаунта"
+                      value={passwordDraft}
+                      onChange={(e) => setPasswordDraft(e.target.value)}
+                      onBlur={commitPassword}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") commitPassword();
+                      }}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    style={{ height: 36, width: 36, padding: 0, justifyContent: "center" }}
+                    title={showPass ? "Скрыть пароль" : "Показать пароль"}
+                    onClick={() => setShowPass((v) => !v)}
+                  >
+                    {showPass ? <EyeOff size={14} /> : <Eye size={14} />}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="settings-section">

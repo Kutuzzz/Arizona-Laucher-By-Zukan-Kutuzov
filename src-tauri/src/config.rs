@@ -38,6 +38,8 @@ pub struct LaunchParams {
     #[serde(default = "default_true")]
     pub autologin: bool,
     #[serde(default)]
+    pub autologin_password: String,
+    #[serde(default)]
     pub window_mode: bool,
     #[serde(default)]
     pub old_window: bool,
@@ -94,6 +96,7 @@ impl Default for LaunchParams {
             memory_mb: default_memory_mb(),
             widescreen: true,
             autologin: true,
+            autologin_password: String::new(),
             window_mode: false,
             old_window: false,
             enable_grass: true,
@@ -167,6 +170,8 @@ pub struct LauncherConfig {
     #[serde(default)]
     pub client_user_id: String,
     #[serde(default)]
+    pub last_exe_dir: String,
+    #[serde(default)]
     pub launch_params: LaunchParams,
     #[serde(default)]
     pub appearance: AppearanceConfig,
@@ -190,6 +195,7 @@ impl Default for LauncherConfig {
             use_official_settings: false,
             official_overrides: Vec::new(),
             client_user_id: String::new(),
+            last_exe_dir: String::new(),
             launch_params: LaunchParams::default(),
             appearance: AppearanceConfig::default(),
         }
@@ -242,6 +248,20 @@ impl AppState {
 
         let mut dirty = false;
         let official = read_official_launcher_settings();
+
+        // If Kutuzov Launcher was installed into a new directory containing an Arizona RP client,
+        // automatically bind to THAT Arizona folder (supports 2+ Arizona installations on one PC).
+        if let Some(exe_dir) = current_exe_dir_string() {
+            if config.last_exe_dir != exe_dir {
+                config.last_exe_dir = exe_dir;
+                dirty = true;
+                if let Some(adjacent) = detect_adjacent_game_dir() {
+                    if config.game_path != adjacent {
+                        config.game_path = adjacent;
+                    }
+                }
+            }
+        }
 
         if config.client_user_id.trim().is_empty() {
             if let Some(fp) = official
@@ -344,7 +364,41 @@ pub fn normalize_game_dir(raw: &str) -> String {
     trimmed.to_string()
 }
 
+pub fn current_exe_dir_string() -> Option<String> {
+    std::env::current_exe()
+        .ok()?
+        .parent()
+        .map(|d| d.to_string_lossy().to_string())
+}
+
+pub fn detect_adjacent_game_dir() -> Option<String> {
+    let exe_path = std::env::current_exe().ok()?;
+    let exe_dir = exe_path.parent()?;
+    let mut local_candidates = vec![exe_dir.to_path_buf(), exe_dir.join("bin").join("arizona")];
+    if let Some(parent) = exe_dir.parent() {
+        local_candidates.push(parent.to_path_buf());
+        local_candidates.push(parent.join("bin").join("arizona"));
+        if let Some(grandparent) = parent.parent() {
+            local_candidates.push(grandparent.to_path_buf());
+            local_candidates.push(grandparent.join("bin").join("arizona"));
+        }
+    }
+    for cand in local_candidates {
+        if cand.join("gta_sa.exe").is_file() {
+            return Some(cand.to_string_lossy().to_string());
+        }
+    }
+    None
+}
+
 pub fn auto_detect_game_dir() -> Option<String> {
+    // Priority 1: Check relative to where Arizona Launcher by Kutuzov itself is installed
+    // (supports multiple Arizona RP installations on the same PC!).
+    if let Some(adjacent) = detect_adjacent_game_dir() {
+        return Some(adjacent);
+    }
+
+    // Priority 2: Official Arizona launcher settings.json
     if let Some(imported) = read_official_launcher_settings() {
         if let Some(gp) = imported.game_path {
             let norm = normalize_game_dir(&gp);
@@ -461,9 +515,10 @@ pub fn apply_official_defaults_with_overrides(
             changed = true;
         }
     }
-    if !is_overridden("gamePath", &cfg.official_overrides) {
+    // Note: Never overwrite an already-configured game_path so multi-install setups stay pinned to the user's folder.
+    if cfg.game_path.trim().is_empty() && !is_overridden("gamePath", &cfg.official_overrides) {
         if let Some(ref gp) = imported.game_path {
-            if !gp.is_empty() && cfg.game_path != *gp {
+            if !gp.is_empty() {
                 cfg.game_path = gp.clone();
                 changed = true;
             }
@@ -671,9 +726,12 @@ pub fn save_config(
                 *entry = secs;
             }
         }
-        // Preserve persistent client_user_id and track local overrides when official sync is ON
+        // Preserve persistent client_user_id, last_exe_dir and track local overrides when official sync is ON
         if config.client_user_id.trim().is_empty() && !guard.client_user_id.trim().is_empty() {
             config.client_user_id = guard.client_user_id.clone();
+        }
+        if config.last_exe_dir.trim().is_empty() && !guard.last_exe_dir.trim().is_empty() {
+            config.last_exe_dir = guard.last_exe_dir.clone();
         }
         if guard.use_official_settings && config.use_official_settings {
             if config.official_overrides.is_empty() && !guard.official_overrides.is_empty() {

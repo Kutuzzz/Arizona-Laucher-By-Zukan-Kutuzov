@@ -325,8 +325,11 @@ export function App() {
       unlistenPt = fn;
     });
     void onTrayLaunchResult((res) => {
-      showToast(res.message, !res.success);
-      if (res.success) setGtaRunning(true);
+      if (res.success) {
+        setGtaRunning(true);
+      } else {
+        showToast(res.message, true);
+      }
     }).then((fn) => {
       unlistenTray = fn;
     });
@@ -416,11 +419,9 @@ export function App() {
           serverNumber: srv.number,
           serverIp: srv.ip,
           serverPort: srv.port,
+          gamePath: config.gamePath,
         });
         if (res.success) {
-          if (!config.appearance.compactMode) {
-            showToast(res.message);
-          }
           setGtaRunning(true);
         } else {
           showToast(res.message, true);
@@ -956,8 +957,10 @@ export function App() {
                     void persistConfig(next, next.gamePath !== config.gamePath)
                   }
                   onPickGameDir={() => void handlePickGameDir()}
-                  onRecheckGame={() => {
-                    void refreshGameCheck(config.gamePath).then(() =>
+                  onRecheckGame={(pathOverride) => {
+                    const target =
+                      pathOverride && pathOverride.length > 0 ? pathOverride : config.gamePath;
+                    void refreshGameCheck(target).then(() =>
                       showToast("Проверка папки игры завершена"),
                     );
                   }}
