@@ -61,6 +61,7 @@ pub fn build_launch_args(
     port: u16,
     nickname: &str,
     params: &LaunchParams,
+    client_user_id: &str,
 ) -> Vec<String> {
     let mut cmd = vec![
         "-c".to_string(),
@@ -77,15 +78,43 @@ pub fn build_launch_args(
         "-arizona".to_string(),
     ];
 
-    let flags: [(bool, &str); 9] = [
+    if !client_user_id.trim().is_empty() {
+        cmd.push("-userId".to_string());
+        cmd.push(client_user_id.trim().to_string());
+    }
+
+    // Window / Fullscreen mode aligned with official Arizona Games Launcher:
+    // - old_window: classic `-old_window`
+    // - window_mode: resizable window (`-window` only)
+    // - default fullscreen with skip_monitor_dialog/modern_scale: `-window -modern_scale`
+    //   (borderless fullscreen — prevents DirectX 9 multi-monitor "Выбор устройства" dialog)
+    if params.old_window {
+        cmd.push("-old_window".to_string());
+    } else if params.window_mode {
+        cmd.push("-window".to_string());
+    } else if params.skip_monitor_dialog || params.modern_scale {
+        cmd.push("-window".to_string());
+        cmd.push("-modern_scale".to_string());
+    }
+
+    // Real Arizona RP flags verified against official Arizona Games Launcher:
+    // - weak_pc_ldo (official `shitPc`) -> `-t` (disables `-trees_new` so low-PC mode takes effect)
+    // - preload_ldo (official `preload`) -> `-ldo`
+    // - new_graphics (official `newGraphics`) -> `-trees_new`
+    // - old_resolution (official `oldResolution`) -> `-16bpp`
+    let enable_new_trees = params.new_graphics && !params.weak_pc_ldo;
+    let flags: [(bool, &str); 12] = [
         (params.widescreen, "-widescreen"),
+        (params.weak_pc_ldo, "-t"),
+        (params.preload_ldo, "-ldo"),
+        (enable_new_trees, "-trees_new"),
+        (params.old_resolution, "-16bpp"),
         (params.allow_hdr, "-allow_hdr"),
         (params.enable_grass, "-enable_grass"),
-        (params.weak_pc_ldo, "-ldo"),
         (params.seasons, "-seasons"),
         (params.auth_cef_enable, "-auth_cef_enable"),
+        (params.cef_dirty_rects, "-cef_dirty_rects"),
         (params.autologin, "-x"),
-        (params.modern_scale, "-modern_scale"),
         (params.show_dialog_ids, "-show_dialog_ids"),
     ];
 
@@ -93,12 +122,6 @@ pub fn build_launch_args(
         if enabled {
             cmd.push(flag.to_string());
         }
-    }
-
-    if params.old_window {
-        cmd.push("-old_window".to_string());
-    } else if params.window_mode {
-        cmd.push("-window".to_string());
     }
 
     cmd
@@ -138,6 +161,84 @@ pub fn inspect_game_directory(game_path: &str) -> GameCheckStatus {
         missing_critical,
     }
 }
+
+#[cfg(windows)]
+fn spawn_monitor_dialog_auto_confirm(target_pid: u32) {
+    type Hwnd = *mut core::ffi::c_void;
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn EnumWindows(cb: unsafe extern "system" fn(Hwnd, isize) -> i32, lparam: isize) -> i32;
+        fn GetWindowThreadProcessId(hwnd: Hwnd, pid: *mut u32) -> u32;
+        fn IsWindowVisible(hwnd: Hwnd) -> i32;
+        fn GetClassNameW(hwnd: Hwnd, buf: *mut u16, max_count: i32) -> i32;
+        fn GetWindowTextW(hwnd: Hwnd, buf: *mut u16, max_count: i32) -> i32;
+        fn GetDlgItem(hwnd: Hwnd, id: i32) -> Hwnd;
+        fn PostMessageW(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> i32;
+    }
+
+    struct SearchState {
+        target_pid: u32,
+        found_dialog: Hwnd,
+    }
+
+    unsafe extern "system" fn enum_cb(hwnd: Hwnd, lparam: isize) -> i32 {
+        let state = &mut *(lparam as *mut SearchState);
+        let mut pid: u32 = 0;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid != state.target_pid || IsWindowVisible(hwnd) == 0 {
+            return 1;
+        }
+        let mut cls_buf = [0u16; 64];
+        let cls_len = GetClassNameW(hwnd, cls_buf.as_mut_ptr(), cls_buf.len() as i32);
+        if cls_len <= 0 {
+            return 1;
+        }
+        let cls = String::from_utf16_lossy(&cls_buf[..cls_len as usize]);
+        if cls != "#32770" {
+            return 1;
+        }
+        let mut title_buf = [0u16; 256];
+        let title_len = GetWindowTextW(hwnd, title_buf.as_mut_ptr(), title_buf.len() as i32);
+        let title = if title_len > 0 {
+            String::from_utf16_lossy(&title_buf[..title_len as usize]).to_lowercase()
+        } else {
+            String::new()
+        };
+        let is_device_dialog = title.contains("устройств")
+            || title.contains("монитор")
+            || title.contains("device")
+            || title.contains("video mode")
+            || title.contains("display");
+        if is_device_dialog && !GetDlgItem(hwnd, 1).is_null() {
+            state.found_dialog = hwnd;
+            return 0;
+        }
+        1
+    }
+
+    std::thread::spawn(move || {
+        const WM_COMMAND: u32 = 0x0111;
+        const IDOK: usize = 1;
+        for _ in 0..150 {
+            let mut state = SearchState {
+                target_pid,
+                found_dialog: core::ptr::null_mut(),
+            };
+            unsafe {
+                EnumWindows(enum_cb, (&mut state as *mut SearchState) as isize);
+                if !state.found_dialog.is_null() {
+                    PostMessageW(state.found_dialog, WM_COMMAND, IDOK, 0);
+                    break;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(80));
+        }
+    });
+}
+
+#[cfg(not(windows))]
+fn spawn_monitor_dialog_auto_confirm(_target_pid: u32) {}
 
 #[cfg(windows)]
 fn write_samp_registry(nickname: &str, mem_mb: u32) {
@@ -195,12 +296,16 @@ pub async fn launch_game_for_state(
         });
     }
 
-    let (game_path, launch_params) = {
+    let (game_path, launch_params, client_user_id) = {
         let guard = state
             .config
             .lock()
             .map_err(|_| "Ошибка блокировки конфига".to_string())?;
-        (guard.game_path.clone(), guard.launch_params.clone())
+        (
+            guard.game_path.clone(),
+            guard.launch_params.clone(),
+            guard.client_user_id.clone(),
+        )
     };
 
     let check = inspect_game_directory(&game_path);
@@ -225,7 +330,13 @@ pub async fn launch_game_for_state(
 
     crate::playtime::ensure_moonloader_bridge(&check.game_dir, &state.config_dir);
 
-    let args = build_launch_args(&server_ip, server_port, &clean_nick, &launch_params);
+    let args = build_launch_args(
+        &server_ip,
+        server_port,
+        &clean_nick,
+        &launch_params,
+        &client_user_id,
+    );
     write_samp_registry(&clean_nick, launch_params.memory_mb);
 
     let game_dir = PathBuf::from(&check.game_dir);
@@ -253,6 +364,9 @@ pub async fn launch_game_for_state(
     };
 
     let pid = child.id();
+    if launch_params.skip_monitor_dialog {
+        spawn_monitor_dialog_auto_confirm(pid);
+    }
 
     tokio::time::sleep(Duration::from_millis(600)).await;
     if let Ok(Some(status)) = child.try_wait() {
@@ -372,13 +486,24 @@ mod tests {
             enable_grass: true,
             auth_cef_enable: true,
             weak_pc_ldo: false,
+            preload_ldo: false,
+            new_graphics: true,
+            old_resolution: false,
             allow_hdr: false,
+            cef_dirty_rects: false,
             seasons: false,
-            modern_scale: false,
+            modern_scale: true,
             show_dialog_ids: false,
+            skip_monitor_dialog: true,
             cdn: "1,1,1".to_string(),
         };
-        let args = build_launch_args("185.169.134.3", 7777, "Zukan_Kutuzov", &params);
+        let args = build_launch_args(
+            "185.169.134.3",
+            7777,
+            "Zukan_Kutuzov",
+            &params,
+            "abc123fprint",
+        );
         assert_eq!(
             args,
             vec![
@@ -394,13 +519,35 @@ mod tests {
                 "-cdn",
                 "1,1,1",
                 "-arizona",
+                "-userId",
+                "abc123fprint",
+                "-window",
                 "-widescreen",
+                "-trees_new",
                 "-enable_grass",
                 "-auth_cef_enable",
                 "-x",
-                "-window"
             ]
         );
+    }
+
+    #[test]
+    fn weak_pc_passes_t_and_disables_new_trees_and_default_fullscreen_uses_modern_scale() {
+        let params = LaunchParams {
+            weak_pc_ldo: true,
+            new_graphics: true,
+            preload_ldo: true,
+            window_mode: false,
+            old_window: false,
+            skip_monitor_dialog: true,
+            ..Default::default()
+        };
+        let args = build_launch_args("185.169.134.3", 7777, "Zukan_Kutuzov", &params, "");
+        assert!(args.contains(&"-t".to_string()));
+        assert!(args.contains(&"-ldo".to_string()));
+        assert!(!args.contains(&"-trees_new".to_string()));
+        assert!(args.contains(&"-window".to_string()));
+        assert!(args.contains(&"-modern_scale".to_string()));
     }
 
     #[test]

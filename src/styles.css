@@ -28,12 +28,95 @@
   --accent-soft: rgba(56, 189, 248, 0.16);
   --accent-border: rgba(56, 189, 248, 0.44);
   --accent-text: #05111c;
+  --play-bg: linear-gradient(155deg, #56c8fa 0%, #1ea7eb 60%, #0d8fd4 100%);
+  --switch-on-bg: var(--accent);
+  --switch-on-border: var(--accent);
+  --switch-knob-on: #ffffff;
+  --logo-start: #38bdf8;
+  --logo-mid: #0ea5e9;
+  --logo-end: #0284c7;
   --ok: #22c55e;
   --warn: #f59e0b;
   --danger: #ef4444;
   --radius-sm: 7px;
   --radius-md: 10px;
   --radius-lg: 12px;
+}
+
+/* 5 Non-Winter Accent Color Presets (Winter Mode ALWAYS overrides below) */
+[data-accent="silver"] {
+  --accent: #e2e8f0;
+  --accent-hover: #ffffff;
+  --accent-soft: rgba(226, 232, 240, 0.14);
+  --accent-border: rgba(226, 232, 240, 0.44);
+  --accent-text: #090e17;
+  --play-bg: linear-gradient(155deg, #f8fafc 0%, #dbe4ee 58%, #bac7d6 100%);
+  --switch-on-bg: rgba(226, 232, 240, 0.32);
+  --switch-on-border: rgba(248, 250, 252, 0.65);
+  --switch-knob-on: #ffffff;
+  --logo-start: #f8fafc;
+  --logo-mid: #cbd5e1;
+  --logo-end: #94a3b8;
+}
+
+[data-accent="amber"] {
+  --accent: #d9a441;
+  --accent-hover: #ebb956;
+  --accent-soft: rgba(217, 164, 65, 0.16);
+  --accent-border: rgba(217, 164, 65, 0.48);
+  --accent-text: #140e04;
+  --play-bg: linear-gradient(155deg, #ecc066 0%, #d49d39 58%, #ad7a1f 100%);
+  --switch-on-bg: #c69132;
+  --switch-on-border: #e2b458;
+  --switch-knob-on: #ffffff;
+  --logo-start: #f5d17e;
+  --logo-mid: #d9a441;
+  --logo-end: #a8751d;
+}
+
+[data-accent="crimson"] {
+  --accent: #dc4c4c;
+  --accent-hover: #ef6060;
+  --accent-soft: rgba(220, 76, 76, 0.16);
+  --accent-border: rgba(220, 76, 76, 0.5);
+  --accent-text: #ffffff;
+  --play-bg: linear-gradient(155deg, #e35656 0%, #c93838 58%, #9e2424 100%);
+  --switch-on-bg: #c93a3a;
+  --switch-on-border: #e56262;
+  --switch-knob-on: #ffffff;
+  --logo-start: #f87171;
+  --logo-mid: #dc4c4c;
+  --logo-end: #991b1b;
+}
+
+[data-accent="emerald"] {
+  --accent: #34b889;
+  --accent-hover: #4bd0a0;
+  --accent-soft: rgba(52, 184, 137, 0.16);
+  --accent-border: rgba(52, 184, 137, 0.46);
+  --accent-text: #041710;
+  --play-bg: linear-gradient(155deg, #47cc9c 0%, #2ba87b 58%, #1c8560 100%);
+  --switch-on-bg: #269970;
+  --switch-on-border: #48c99a;
+  --switch-knob-on: #ffffff;
+  --logo-start: #6ee7b7;
+  --logo-mid: #34b889;
+  --logo-end: #15805b;
+}
+
+[data-accent="bronze"] {
+  --accent: #c49a6c;
+  --accent-hover: #d7af83;
+  --accent-soft: rgba(196, 154, 108, 0.16);
+  --accent-border: rgba(196, 154, 108, 0.46);
+  --accent-text: #140d06;
+  --play-bg: linear-gradient(155deg, #d7b187 0%, #b88c5e 58%, #936a41 100%);
+  --switch-on-bg: #a87e52;
+  --switch-on-border: #d0a87c;
+  --switch-knob-on: #ffffff;
+  --logo-start: #e6c6a0;
+  --logo-mid: #c49a6c;
+  --logo-end: #8c633b;
 }
 
 [data-winter="true"] {
@@ -53,6 +136,10 @@
   --accent-soft: rgba(142, 213, 251, 0.18);
   --accent-border: rgba(203, 238, 255, 0.5);
   --accent-text: #05111e;
+  --play-bg: linear-gradient(155deg, #d6f1ff 0%, #92d8fc 55%, #6ec5f4 100%);
+  --switch-on-bg: var(--accent);
+  --switch-on-border: var(--accent);
+  --switch-knob-on: var(--accent-text);
 }
 
 html,
@@ -468,18 +555,29 @@ input:-webkit-autofill:focus {
 }
 
 .hero-title {
-  font-size: 52px;
+  font-size: 54px;
   font-weight: 700;
   letter-spacing: -0.03em;
   line-height: 1.04;
-  margin-top: 12px;
 }
 
-.hero-season-plain {
-  margin-top: 10px;
-  font-size: 13.5px;
+.hero-meta-lines {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hero-meta-line {
+  font-size: 14px;
   color: var(--text-secondary);
   letter-spacing: 0.01em;
+  line-height: 1.38;
+}
+
+.hero-meta-line strong {
+  color: var(--text-primary);
+  font-weight: 600;
 }
 
 .season-dot {
@@ -885,7 +983,7 @@ input:-webkit-autofill:focus {
   width: 100%;
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 8px;
-  background: linear-gradient(155deg, #56c8fa 0%, #1ea7eb 60%, #0d8fd4 100%);
+  background: var(--play-bg);
   color: var(--accent-text);
   font-size: 14px;
   font-weight: 700;
@@ -1640,8 +1738,8 @@ input:-webkit-autofill:focus {
 }
 
 .switch-btn.on {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--switch-on-bg);
+  border-color: var(--switch-on-border);
 }
 
 .switch-knob {
@@ -1652,12 +1750,13 @@ input:-webkit-autofill:focus {
   height: 16px;
   border-radius: 999px;
   background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.32);
   transition: transform 150ms ease;
 }
 
 .switch-btn.on .switch-knob {
   transform: translateX(18px);
-  background: var(--accent-text);
+  background: var(--switch-knob-on);
 }
 
 /* Settings & Compact 5x2 Wallpaper Grid */
@@ -2396,7 +2495,7 @@ input:-webkit-autofill:focus {
   height: 44px;
   border-radius: 8px;
   border: 1px solid rgba(255, 255, 255, 0.16);
-  background: linear-gradient(155deg, #56c8fa 0%, #1ea7eb 60%, #0d8fd4 100%);
+  background: var(--play-bg);
   color: var(--accent-text);
   font-size: 13.5px;
   font-weight: 700;

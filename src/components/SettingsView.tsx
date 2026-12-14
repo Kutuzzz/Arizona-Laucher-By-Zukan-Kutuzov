@@ -24,18 +24,39 @@ interface SettingsViewProps {
   onInstallUpdates: () => void;
   onCancelUpdate: () => void;
   onToggleCompactMode: (compact: boolean) => void;
+  onToggleOfficialSettingsSync: (enabled: boolean) => void;
 }
 
 const MEMORY_OPTIONS = [1024, 2048, 3072, 4096];
 
-const LAUNCH_FLAG_ITEMS: Array<{ key: keyof LaunchParams; label: string }> = [
+const LAUNCH_FLAG_ITEMS: Array<{ key: keyof LaunchParams; label: string; hint?: string }> = [
+  {
+    key: "skipMonitorDialog",
+    label: "Пропускать выбор монитора",
+    hint: "Без окна выбора экрана и разрешения на 2+ мониторах",
+  },
+  {
+    key: "autologin",
+    label: "Автологин",
+    hint: "Введите пароль 1 раз в игре — Arizona сохранит его сама (-x)",
+  },
+  {
+    key: "weakPcLdo",
+    label: "Режим слабого ПК",
+    hint: "Упрощённые текстуры и графика для слабых ПК (-t)",
+  },
+  {
+    key: "newGraphics",
+    label: "Новые текстуры",
+    hint: "Улучшенная графика и деревья (-trees_new)",
+  },
+  { key: "preloadLdo", label: "Предзагрузка", hint: "Оптимизация подгрузки моделей (-ldo)" },
   { key: "widescreen", label: "Широкий экран" },
-  { key: "autologin", label: "Автологин" },
   { key: "windowMode", label: "Оконный режим" },
   { key: "oldWindow", label: "Старое окно" },
   { key: "enableGrass", label: "Растительность" },
   { key: "authCefEnable", label: "CEF-авторизация" },
-  { key: "weakPcLdo", label: "Режим слабого ПК" },
+  { key: "oldResolution", label: "Устаревшие разрешения" },
   { key: "allowHdr", label: "HDR-разрешение" },
   { key: "seasons", label: "Времена года" },
   { key: "showDialogIds", label: "ID диалогов" },
@@ -63,6 +84,7 @@ export function SettingsView({
   onInstallUpdates,
   onCancelUpdate,
   onToggleCompactMode,
+  onToggleOfficialSettingsSync,
 }: SettingsViewProps) {
   function updateLaunchParam<K extends keyof LaunchParams>(key: K, value: LaunchParams[K]) {
     const nextParams: LaunchParams = { ...config.launchParams, [key]: value };
@@ -71,6 +93,12 @@ export function SettingsView({
     }
     if (key === "oldWindow" && value === true) {
       nextParams.windowMode = false;
+    }
+    if (key === "weakPcLdo" && value === true) {
+      nextParams.newGraphics = false;
+    }
+    if (key === "newGraphics" && value === true) {
+      nextParams.weakPcLdo = false;
     }
     onUpdateConfig({ ...config, launchParams: nextParams });
   }
@@ -89,7 +117,7 @@ export function SettingsView({
       <div className="panel-header">
         <div>
           <h2 className="panel-title">Настройки лаунчера</h2>
-          <p className="panel-subtitle">Arizona Launcher by Kutuzov · v1.4.1</p>
+          <p className="panel-subtitle">Arizona Launcher by Kutuzov · v1.5.0</p>
         </div>
       </div>
 
@@ -206,6 +234,23 @@ export function SettingsView({
           <div className="settings-section">
             <span className="section-heading">Параметры запуска gta_sa.exe</span>
 
+            <div className="toggle-row">
+              <div>
+                <div style={{ fontWeight: 500 }}>Брать настройки из официального лаунчера</div>
+                <div style={{ fontSize: 11.5, color: "var(--text-secondary)", marginTop: 2 }}>
+                  Подтягивает настройки официального лаунчера по умолчанию; любые правки здесь
+                  сохраняются поверх них
+                </div>
+              </div>
+              <button
+                type="button"
+                className={`switch-btn ${config.useOfficialSettings ? "on" : ""}`}
+                onClick={() => onToggleOfficialSettingsSync(!config.useOfficialSettings)}
+              >
+                <span className="switch-knob" />
+              </button>
+            </div>
+
             <div>
               <div className="dock-field-label">Выделение памяти (RAM)</div>
               <div className="filter-group" style={{ marginTop: 4 }}>
@@ -228,7 +273,14 @@ export function SettingsView({
                 const enabled = Boolean(config.launchParams[item.key]);
                 return (
                   <div key={item.key} className="toggle-row">
-                    <span>{item.label}</span>
+                    <div>
+                      <div>{item.label}</div>
+                      {item.hint && (
+                        <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2 }}>
+                          {item.hint}
+                        </div>
+                      )}
+                    </div>
                     <button
                       type="button"
                       className={`switch-btn ${enabled ? "on" : ""}`}

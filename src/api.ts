@@ -19,6 +19,7 @@ import type {
   MonitoringSearchResult,
   MonServerBlock,
   OfficialImportResult,
+  OfficialSyncToggleResult,
   PlaytimeSnapshot,
   PropertyIdEntry,
   PropertyIdRequest,
@@ -53,6 +54,9 @@ const PREVIEW_CONFIG: LauncherConfig = {
     "10": 4_200, // 1ч 10мин
   },
   autoUpdateOnLaunch: false,
+  useOfficialSettings: false,
+  officialOverrides: [],
+  clientUserId: "",
   launchParams: {
     memoryMb: 2048,
     widescreen: true,
@@ -62,10 +66,15 @@ const PREVIEW_CONFIG: LauncherConfig = {
     enableGrass: true,
     authCefEnable: true,
     weakPcLdo: false,
+    preloadLdo: false,
+    newGraphics: true,
+    oldResolution: false,
     allowHdr: false,
+    cefDirtyRects: false,
     seasons: false,
-    modernScale: false,
+    modernScale: true,
     showDialogIds: false,
+    skipMonitorDialog: true,
     cdn: "1,1,1",
   },
   appearance: {
@@ -239,10 +248,25 @@ export async function saveConfig(config: LauncherConfig): Promise<LauncherConfig
   return invoke<LauncherConfig>("save_config", { config });
 }
 
+export async function toggleOfficialSettingsSync(
+  enabled: boolean,
+): Promise<OfficialSyncToggleResult> {
+  if (!isTauriRuntime()) {
+    previewConfigState = {
+      ...previewConfigState,
+      useOfficialSettings: enabled,
+      officialOverrides: [],
+    };
+    return { officialFound: true, config: structuredClone(previewConfigState) };
+  }
+  return invoke<OfficialSyncToggleResult>("toggle_official_settings_sync", { enabled });
+}
+
 export async function importOfficialSettings(): Promise<OfficialImportResult> {
   if (!isTauriRuntime()) {
     return {
       found: true,
+      fprint: null,
       gamePath: "C:\\Games\\Arizona launcher",
       nickname: "Artem_Torbov",
       selectedServer: 8,
@@ -253,7 +277,11 @@ export async function importOfficialSettings(): Promise<OfficialImportResult> {
       enableGrass: true,
       authCefEnable: true,
       weakPcLdo: false,
+      preloadLdo: false,
+      newGraphics: true,
+      oldResolution: false,
       allowHdr: false,
+      cefDirtyRects: false,
     };
   }
   return invoke<OfficialImportResult>("import_official_settings");

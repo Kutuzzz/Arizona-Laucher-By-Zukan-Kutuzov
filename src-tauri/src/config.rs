@@ -45,16 +45,33 @@ pub struct LaunchParams {
     pub enable_grass: bool,
     #[serde(default = "default_true")]
     pub auth_cef_enable: bool,
+    /// Official `shitPc` -> `-t` (Режим слабого ПК)
     #[serde(default)]
     pub weak_pc_ldo: bool,
+    /// Official `preload` -> `-ldo` (Предзагрузка)
+    #[serde(default)]
+    pub preload_ldo: bool,
+    /// Official `newGraphics` -> `-trees_new` (Новые текстуры)
+    #[serde(default = "default_true")]
+    pub new_graphics: bool,
+    /// Official `oldResolution` -> `-16bpp` (Устаревшие разрешения)
+    #[serde(default)]
+    pub old_resolution: bool,
+    /// Official `hdrResolution` -> `-allow_hdr`
     #[serde(default)]
     pub allow_hdr: bool,
+    /// Official `cefDirtyRects` -> `-cef_dirty_rects`
+    #[serde(default)]
+    pub cef_dirty_rects: bool,
     #[serde(default)]
     pub seasons: bool,
-    #[serde(default)]
+    #[serde(default = "default_true")]
     pub modern_scale: bool,
     #[serde(default)]
     pub show_dialog_ids: bool,
+    /// Automatically skip GTA SA multi-monitor "Выбор устройства" dialog on launch
+    #[serde(default = "default_true")]
+    pub skip_monitor_dialog: bool,
     #[serde(default = "default_cdn")]
     pub cdn: String,
 }
@@ -82,10 +99,15 @@ impl Default for LaunchParams {
             enable_grass: true,
             auth_cef_enable: true,
             weak_pc_ldo: false,
+            preload_ldo: false,
+            new_graphics: true,
+            old_resolution: false,
             allow_hdr: false,
+            cef_dirty_rects: false,
             seasons: false,
-            modern_scale: false,
+            modern_scale: true,
             show_dialog_ids: false,
+            skip_monitor_dialog: true,
             cdn: default_cdn(),
         }
     }
@@ -139,6 +161,12 @@ pub struct LauncherConfig {
     #[serde(default)]
     pub auto_update_on_launch: bool,
     #[serde(default)]
+    pub use_official_settings: bool,
+    #[serde(default)]
+    pub official_overrides: Vec<String>,
+    #[serde(default)]
+    pub client_user_id: String,
+    #[serde(default)]
     pub launch_params: LaunchParams,
     #[serde(default)]
     pub appearance: AppearanceConfig,
@@ -159,6 +187,9 @@ impl Default for LauncherConfig {
             installed_mods: HashMap::new(),
             server_playtime_secs: HashMap::new(),
             auto_update_on_launch: false,
+            use_official_settings: false,
+            official_overrides: Vec::new(),
+            client_user_id: String::new(),
             launch_params: LaunchParams::default(),
             appearance: AppearanceConfig::default(),
         }
@@ -169,6 +200,7 @@ impl Default for LauncherConfig {
 #[serde(rename_all = "camelCase")]
 pub struct OfficialImportResult {
     pub found: bool,
+    pub fprint: Option<String>,
     pub game_path: Option<String>,
     pub nickname: Option<String>,
     pub selected_server: Option<u32>,
@@ -179,7 +211,18 @@ pub struct OfficialImportResult {
     pub enable_grass: Option<bool>,
     pub auth_cef_enable: Option<bool>,
     pub weak_pc_ldo: Option<bool>,
+    pub preload_ldo: Option<bool>,
+    pub new_graphics: Option<bool>,
+    pub old_resolution: Option<bool>,
     pub allow_hdr: Option<bool>,
+    pub cef_dirty_rects: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OfficialSyncToggleResult {
+    pub official_found: bool,
+    pub config: LauncherConfig,
 }
 
 pub struct AppState {
@@ -198,6 +241,29 @@ impl AppState {
         let mut config = load_config_from_disk(&config_path).unwrap_or_default();
 
         let mut dirty = false;
+        let official = read_official_launcher_settings();
+
+        if config.client_user_id.trim().is_empty() {
+            if let Some(fp) = official
+                .as_ref()
+                .and_then(|o| o.fprint.as_ref())
+                .filter(|s| !s.trim().is_empty())
+            {
+                config.client_user_id = fp.trim().to_string();
+            } else {
+                config.client_user_id = generate_stable_user_id(&config_dir);
+            }
+            dirty = true;
+        }
+
+        if config.use_official_settings {
+            if let Some(ref imported) = official {
+                if apply_official_defaults_with_overrides(&mut config, imported) {
+                    dirty = true;
+                }
+            }
+        }
+
         if config.game_path.trim().is_empty() {
             if let Some(detected) = auto_detect_game_dir() {
                 config.game_path = detected;
@@ -205,16 +271,16 @@ impl AppState {
             }
         }
         if config.nickname.trim().is_empty() {
-            if let Some(imported) = read_official_launcher_settings() {
-                if let Some(nick) = imported.nickname {
+            if let Some(ref imported) = official {
+                if let Some(ref nick) = imported.nickname {
                     if !nick.trim().is_empty() {
-                        config.nickname = nick;
+                        config.nickname = nick.clone();
                         dirty = true;
                     }
                 }
                 if config.game_path.trim().is_empty() {
-                    if let Some(gp) = imported.game_path {
-                        config.game_path = gp;
+                    if let Some(ref gp) = imported.game_path {
+                        config.game_path = gp.clone();
                         dirty = true;
                     }
                 }
@@ -309,6 +375,12 @@ pub fn parse_official_settings_json(raw: &str) -> Option<OfficialImportResult> {
     let root: serde_json::Value = serde_json::from_str(raw).ok()?;
     let az = root.get("arizona")?;
 
+    let fprint = root
+        .get("fprint")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
     let game_path = az
         .get("gamePath")
         .and_then(|v| v.as_str())
@@ -340,6 +412,7 @@ pub fn parse_official_settings_json(raw: &str) -> Option<OfficialImportResult> {
 
     Some(OfficialImportResult {
         found: true,
+        fprint,
         game_path,
         nickname,
         selected_server,
@@ -350,8 +423,172 @@ pub fn parse_official_settings_json(raw: &str) -> Option<OfficialImportResult> {
         enable_grass: find_opt("grass"),
         auth_cef_enable: find_opt("authCef"),
         weak_pc_ldo: find_opt("shitPc"),
+        preload_ldo: find_opt("preload"),
+        new_graphics: find_opt("newGraphics"),
+        old_resolution: find_opt("oldResolution"),
         allow_hdr: find_opt("hdrResolution"),
+        cef_dirty_rects: find_opt("cefDirtyRects"),
     })
+}
+
+fn generate_stable_user_id(config_dir: &Path) -> String {
+    use md5::{Digest, Md5};
+    let mut h1 = Md5::new();
+    h1.update(b"kutuzov-arizona-uid-1:");
+    h1.update(config_dir.to_string_lossy().as_bytes());
+    let mut h2 = Md5::new();
+    h2.update(b"kutuzov-arizona-uid-2:");
+    h2.update(config_dir.to_string_lossy().as_bytes());
+    let d1 = h1.finalize();
+    let d2 = h2.finalize();
+    let mut out = String::with_capacity(64);
+    for b in d1.iter().chain(d2.iter()) {
+        out.push_str(&format!("{b:02x}"));
+    }
+    out
+}
+
+pub fn apply_official_defaults_with_overrides(
+    cfg: &mut LauncherConfig,
+    imported: &OfficialImportResult,
+) -> bool {
+    let mut changed = false;
+    let is_overridden = |key: &str, list: &[String]| list.iter().any(|k| k == key);
+
+    if let Some(ref fp) = imported.fprint {
+        if !fp.trim().is_empty() && cfg.client_user_id != *fp {
+            cfg.client_user_id = fp.clone();
+            changed = true;
+        }
+    }
+    if !is_overridden("gamePath", &cfg.official_overrides) {
+        if let Some(ref gp) = imported.game_path {
+            if !gp.is_empty() && cfg.game_path != *gp {
+                cfg.game_path = gp.clone();
+                changed = true;
+            }
+        }
+    }
+    if !is_overridden("memoryMb", &cfg.official_overrides) {
+        if let Some(mem) = imported.memory_mb {
+            let clamped = mem.clamp(512, 8192);
+            if cfg.launch_params.memory_mb != clamped {
+                cfg.launch_params.memory_mb = clamped;
+                changed = true;
+            }
+        }
+    }
+    macro_rules! sync_bool {
+        ($key:expr, $src:expr, $dst:expr) => {
+            if !is_overridden($key, &cfg.official_overrides) {
+                if let Some(v) = $src {
+                    if $dst != v {
+                        $dst = v;
+                        changed = true;
+                    }
+                }
+            }
+        };
+    }
+    sync_bool!(
+        "widescreen",
+        imported.widescreen,
+        cfg.launch_params.widescreen
+    );
+    sync_bool!("autologin", imported.autologin, cfg.launch_params.autologin);
+    sync_bool!(
+        "windowMode",
+        imported.window_mode,
+        cfg.launch_params.window_mode
+    );
+    sync_bool!(
+        "enableGrass",
+        imported.enable_grass,
+        cfg.launch_params.enable_grass
+    );
+    sync_bool!(
+        "authCefEnable",
+        imported.auth_cef_enable,
+        cfg.launch_params.auth_cef_enable
+    );
+    sync_bool!(
+        "weakPcLdo",
+        imported.weak_pc_ldo,
+        cfg.launch_params.weak_pc_ldo
+    );
+    sync_bool!(
+        "preloadLdo",
+        imported.preload_ldo,
+        cfg.launch_params.preload_ldo
+    );
+    sync_bool!(
+        "newGraphics",
+        imported.new_graphics,
+        cfg.launch_params.new_graphics
+    );
+    sync_bool!(
+        "oldResolution",
+        imported.old_resolution,
+        cfg.launch_params.old_resolution
+    );
+    sync_bool!("allowHdr", imported.allow_hdr, cfg.launch_params.allow_hdr);
+    sync_bool!(
+        "cefDirtyRects",
+        imported.cef_dirty_rects,
+        cfg.launch_params.cef_dirty_rects
+    );
+
+    changed
+}
+
+fn record_local_overrides(prev: &LauncherConfig, next: &mut LauncherConfig) {
+    if !next.use_official_settings {
+        return;
+    }
+    let mut mark = |key: &str| {
+        if !next.official_overrides.iter().any(|k| k == key) {
+            next.official_overrides.push(key.to_string());
+        }
+    };
+    if prev.game_path != next.game_path {
+        mark("gamePath");
+    }
+    if prev.launch_params.memory_mb != next.launch_params.memory_mb {
+        mark("memoryMb");
+    }
+    if prev.launch_params.widescreen != next.launch_params.widescreen {
+        mark("widescreen");
+    }
+    if prev.launch_params.autologin != next.launch_params.autologin {
+        mark("autologin");
+    }
+    if prev.launch_params.window_mode != next.launch_params.window_mode {
+        mark("windowMode");
+    }
+    if prev.launch_params.enable_grass != next.launch_params.enable_grass {
+        mark("enableGrass");
+    }
+    if prev.launch_params.auth_cef_enable != next.launch_params.auth_cef_enable {
+        mark("authCefEnable");
+    }
+    if prev.launch_params.weak_pc_ldo != next.launch_params.weak_pc_ldo {
+        mark("weakPcLdo");
+    }
+    if prev.launch_params.preload_ldo != next.launch_params.preload_ldo {
+        mark("preloadLdo");
+    }
+    if prev.launch_params.new_graphics != next.launch_params.new_graphics {
+        mark("newGraphics");
+    }
+    if prev.launch_params.old_resolution != next.launch_params.old_resolution {
+        mark("oldResolution");
+    }
+    if prev.launch_params.allow_hdr != next.launch_params.allow_hdr {
+        mark("allowHdr");
+    }
+    if prev.launch_params.cef_dirty_rects != next.launch_params.cef_dirty_rects {
+        mark("cefDirtyRects");
+    }
 }
 
 pub fn read_official_launcher_settings() -> Option<OfficialImportResult> {
@@ -434,6 +671,16 @@ pub fn save_config(
                 *entry = secs;
             }
         }
+        // Preserve persistent client_user_id and track local overrides when official sync is ON
+        if config.client_user_id.trim().is_empty() && !guard.client_user_id.trim().is_empty() {
+            config.client_user_id = guard.client_user_id.clone();
+        }
+        if guard.use_official_settings && config.use_official_settings {
+            if config.official_overrides.is_empty() && !guard.official_overrides.is_empty() {
+                config.official_overrides = guard.official_overrides.clone();
+            }
+            record_local_overrides(&guard, &mut config);
+        }
         let changed = guard.saved_logins != config.saved_logins;
         save_config_atomic(&state.config_path, &config)?;
         *guard = config.clone();
@@ -448,12 +695,44 @@ pub fn save_config(
 }
 
 #[tauri::command]
+pub fn toggle_official_settings_sync(
+    state: tauri::State<'_, AppState>,
+    enabled: bool,
+) -> Result<OfficialSyncToggleResult, String> {
+    let official = read_official_launcher_settings();
+    let official_found = official.is_some();
+
+    let updated = {
+        let mut guard = state
+            .config
+            .lock()
+            .map_err(|_| "Ошибка блокировки конфига".to_string())?;
+        guard.use_official_settings = enabled;
+        guard.official_overrides.clear();
+        if enabled {
+            if let Some(ref imported) = official {
+                let _ = apply_official_defaults_with_overrides(&mut guard, imported);
+            }
+        }
+        save_config_atomic(&state.config_path, &guard)?;
+        guard.clone()
+    };
+
+    crate::playtime::ensure_moonloader_bridge(&updated.game_path, &state.config_dir);
+    Ok(OfficialSyncToggleResult {
+        official_found,
+        config: updated,
+    })
+}
+
+#[tauri::command]
 pub fn import_official_settings(
     state: tauri::State<'_, AppState>,
 ) -> Result<OfficialImportResult, String> {
     let Some(imported) = read_official_launcher_settings() else {
         return Ok(OfficialImportResult {
             found: false,
+            fprint: None,
             game_path: None,
             nickname: None,
             selected_server: None,
@@ -464,7 +743,11 @@ pub fn import_official_settings(
             enable_grass: None,
             auth_cef_enable: None,
             weak_pc_ldo: None,
+            preload_ldo: None,
+            new_graphics: None,
+            old_resolution: None,
             allow_hdr: None,
+            cef_dirty_rects: None,
         });
     };
 
@@ -473,38 +756,13 @@ pub fn import_official_settings(
         .lock()
         .map_err(|_| "Ошибка блокировки конфига".to_string())?;
 
-    if let Some(ref gp) = imported.game_path {
-        guard.game_path = gp.clone();
-    }
+    guard.official_overrides.clear();
+    let _ = apply_official_defaults_with_overrides(&mut guard, &imported);
     if let Some(ref nick) = imported.nickname {
         guard.nickname = nick.clone();
     }
     if let Some(srv) = imported.selected_server {
         guard.selected_server = srv;
-    }
-    if let Some(mem) = imported.memory_mb {
-        guard.launch_params.memory_mb = mem.clamp(512, 8192);
-    }
-    if let Some(v) = imported.widescreen {
-        guard.launch_params.widescreen = v;
-    }
-    if let Some(v) = imported.autologin {
-        guard.launch_params.autologin = v;
-    }
-    if let Some(v) = imported.window_mode {
-        guard.launch_params.window_mode = v;
-    }
-    if let Some(v) = imported.enable_grass {
-        guard.launch_params.enable_grass = v;
-    }
-    if let Some(v) = imported.auth_cef_enable {
-        guard.launch_params.auth_cef_enable = v;
-    }
-    if let Some(v) = imported.weak_pc_ldo {
-        guard.launch_params.weak_pc_ldo = v;
-    }
-    if let Some(v) = imported.allow_hdr {
-        guard.launch_params.allow_hdr = v;
     }
 
     save_config_atomic(&state.config_path, &guard)?;

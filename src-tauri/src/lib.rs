@@ -212,6 +212,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             config::get_config,
             config::save_config,
+            config::toggle_official_settings_sync,
             config::import_official_settings,
             config::get_config_dir,
             servers::fetch_servers,

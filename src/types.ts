@@ -22,10 +22,15 @@ export interface LaunchParams {
   enableGrass: boolean;
   authCefEnable: boolean;
   weakPcLdo: boolean;
+  preloadLdo: boolean;
+  newGraphics: boolean;
+  oldResolution: boolean;
   allowHdr: boolean;
+  cefDirtyRects: boolean;
   seasons: boolean;
   modernScale: boolean;
   showDialogIds: boolean;
+  skipMonitorDialog: boolean;
   cdn: string;
 }
 
@@ -45,6 +50,9 @@ export interface LauncherConfig {
   installedMods: Record<string, InstalledModRecord>;
   serverPlaytimeSecs: Record<string, number>;
   autoUpdateOnLaunch: boolean;
+  useOfficialSettings: boolean;
+  officialOverrides: string[];
+  clientUserId: string;
   launchParams: LaunchParams;
   appearance: AppearanceConfig;
 }
@@ -108,6 +116,7 @@ export interface LaunchResult {
 
 export interface OfficialImportResult {
   found: boolean;
+  fprint: string | null;
   gamePath: string | null;
   nickname: string | null;
   selectedServer: number | null;
@@ -118,7 +127,16 @@ export interface OfficialImportResult {
   enableGrass: boolean | null;
   authCefEnable: boolean | null;
   weakPcLdo: boolean | null;
+  preloadLdo: boolean | null;
+  newGraphics: boolean | null;
+  oldResolution: boolean | null;
   allowHdr: boolean | null;
+  cefDirtyRects: boolean | null;
+}
+
+export interface OfficialSyncToggleResult {
+  officialFound: boolean;
+  config: LauncherConfig;
 }
 
 export interface GameUpdateCheckResult {

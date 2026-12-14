@@ -24,6 +24,7 @@ import {
   saveConfig,
   setCompactModeWindow,
   startGame,
+  toggleOfficialSettingsSync,
   uninstallArizonaMod,
 } from "./api";
 import { ChatlogView } from "./components/ChatlogView";
@@ -94,6 +95,7 @@ export function App() {
   const [gtaRunning, setGtaRunning] = useState(false);
   const [launching, setLaunching] = useState(false);
   const [savedMenuOpen, setSavedMenuOpen] = useState(false);
+  const [previewAccent, setPreviewAccent] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimer = useRef<number | null>(null);
   const seasonFetchingRef = useRef<Set<number>>(new Set());
@@ -189,6 +191,10 @@ export function App() {
         const qBg = qs.get("bg");
         if (qBg) {
           loaded.appearance.wallpaperId = qBg;
+        }
+        const qAccent = qs.get("accent");
+        if (qAccent) {
+          setPreviewAccent(qAccent);
         }
         if (qs.get("savedOpen") === "1") {
           setSavedMenuOpen(true);
@@ -412,7 +418,9 @@ export function App() {
           serverPort: srv.port,
         });
         if (res.success) {
-          showToast(res.message);
+          if (!config.appearance.compactMode) {
+            showToast(res.message);
+          }
           setGtaRunning(true);
         } else {
           showToast(res.message, true);
@@ -503,6 +511,29 @@ export function App() {
       }
     },
     [config, persistConfig, showToast],
+  );
+
+  const handleToggleOfficialSettingsSync = useCallback(
+    async (enabled: boolean) => {
+      try {
+        const res = await toggleOfficialSettingsSync(enabled);
+        setConfig(res.config);
+        await refreshGameCheck(res.config.gamePath);
+        if (enabled) {
+          showToast(
+            res.officialFound
+              ? "Настройки подтянуты из официального лаунчера"
+              : "Официальный лаунчер не найден — синхронизация включена",
+            !res.officialFound,
+          );
+        } else {
+          showToast("Синхронизация с официальным лаунчером отключена");
+        }
+      } catch (err) {
+        showToast(`Ошибка синхронизации настроек: ${String(err)}`, true);
+      }
+    },
+    [refreshGameCheck, showToast],
   );
 
   const handleCheckUpdates = useCallback(async () => {
@@ -618,6 +649,12 @@ export function App() {
       if (key === "oldWindow" && value === true) {
         nextParams.windowMode = false;
       }
+      if (key === "weakPcLdo" && value === true) {
+        nextParams.newGraphics = false;
+      }
+      if (key === "newGraphics" && value === true) {
+        nextParams.weakPcLdo = false;
+      }
       void persistConfig({ ...config, launchParams: nextParams });
     },
     [config, persistConfig],
@@ -633,7 +670,11 @@ export function App() {
 
   if (compact) {
     return (
-      <div className="app-shell compact-mode" data-winter={winter ? "true" : "false"}>
+      <div
+        className="app-shell compact-mode"
+        data-winter={winter ? "true" : "false"}
+        data-accent={!winter && previewAccent ? previewAccent : undefined}
+      >
         <div className="bg-photo" style={{ backgroundImage: `url('${bgUrl}')` }} />
         <div className="bg-scrim compact-scrim" />
         <SnowOverlay active={winter} />
@@ -806,6 +847,7 @@ export function App() {
     <div
       className={`app-shell ${tab !== "launch" ? "panel-open" : ""}`}
       data-winter={winter ? "true" : "false"}
+      data-accent={!winter && previewAccent ? previewAccent : undefined}
     >
       <div className="bg-photo" style={{ backgroundImage: `url('${bgUrl}')` }} />
       <div className="bg-scrim" />
@@ -928,6 +970,9 @@ export function App() {
                   onInstallUpdates={() => void handleInstallUpdates()}
                   onCancelUpdate={handleCancelUpdate}
                   onToggleCompactMode={(nextCompact) => void handleToggleCompactMode(nextCompact)}
+                  onToggleOfficialSettingsSync={(enabled) =>
+                    void handleToggleOfficialSettingsSync(enabled)
+                  }
                 />
               )}
               {bottomSubbar}

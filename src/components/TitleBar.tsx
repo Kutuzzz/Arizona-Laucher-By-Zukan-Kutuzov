@@ -18,9 +18,9 @@ export function TitleBar({ winterMode }: TitleBarProps) {
           >
             <defs>
               <linearGradient id="vegasNormal" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stopColor="#38bdf8" />
-                <stop offset="55%" stopColor="#0ea5e9" />
-                <stop offset="100%" stopColor="#0284c7" />
+                <stop offset="0%" style={{ stopColor: "var(--logo-start)" }} />
+                <stop offset="55%" style={{ stopColor: "var(--logo-mid)" }} />
+                <stop offset="100%" style={{ stopColor: "var(--logo-end)" }} />
               </linearGradient>
               <linearGradient id="vegasIce" x1="0" y1="0" x2="1" y2="1">
                 <stop offset="0%" stopColor="#f0faff" />

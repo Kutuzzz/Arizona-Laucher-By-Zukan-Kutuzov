@@ -1,7 +1,7 @@
 import { Check, ChevronDown, Loader2, Play, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import type { LauncherConfig, SeasonInfo, ServerInfo } from "../types";
-import { CapsuleFrostDecor, MiniSnowCap, PillFrostOverlay } from "./FrostDecor";
+import { CapsuleFrostDecor, MiniSnowCap } from "./FrostDecor";
 
 interface LaunchViewProps {
   config: LauncherConfig;
@@ -44,9 +44,6 @@ export function LaunchView({
 }: LaunchViewProps) {
   const srvNum = selectedServer ? formatServerNum(selectedServer.number) : "01";
   const srvName = selectedServer ? selectedServer.name : "Phoenix";
-  const onlineText = selectedServer
-    ? `${selectedServer.online} / ${selectedServer.maxPlayers} ОНЛАЙН`
-    : "ОЖИДАНИЕ ДАННЫХ API";
 
   const winter = config.appearance.winterMode;
 
@@ -73,22 +70,21 @@ export function LaunchView({
       }}
     >
       <section className="hero-area">
-        <div className={`hero-badge tabular ${winter ? "frosted" : ""}`}>
-          <MiniSnowCap active={winter} variant="badge" />
-          <PillFrostOverlay active={winter} />
-          <span className="status-dot" style={{ position: "relative", zIndex: 2 }} />
-          <span style={{ position: "relative", zIndex: 2 }}>
-            СЕРВЕР {srvNum} · {onlineText}
-          </span>
-        </div>
-
         <h1 className="hero-title">{srvName}</h1>
 
-        {showSeasonOnHome && season && season.seasonId !== null && (
-          <p className="hero-season-plain">
-            Сезон ловли: <strong style={{ color: "var(--text-primary)" }}>{season.label}</strong>
+        <div className="hero-meta-lines">
+          <p className="hero-meta-line tabular">
+            Онлайн:{" "}
+            <strong>
+              {selectedServer ? `${selectedServer.online} / ${selectedServer.maxPlayers}` : "—"}
+            </strong>
           </p>
-        )}
+          {showSeasonOnHome && season && season.seasonId !== null && (
+            <p className="hero-meta-line">
+              Сезон ловли: <strong>{season.label}</strong>
+            </p>
+          )}
+        </div>
       </section>
 
       <div className="bottom-zone">

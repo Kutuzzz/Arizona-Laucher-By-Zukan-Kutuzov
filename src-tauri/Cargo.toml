@@ -1,6 +1,6 @@
 [package]
 name = "arizona-launcher-by-kutuzov"
-version = "1.4.1"
+version = "1.5.0"
 description = "Arizona Launcher by Kutuzov — custom Tauri v2 launcher for Arizona RP"
 authors = ["Zukan Kutuzov Dev"]
 edition = "2021"

@@ -738,9 +738,14 @@ pub async fn check_game_updates(
         },
     );
 
+    let future_variant = state
+        .config
+        .lock()
+        .map(|c| c.launch_params.new_graphics && !c.launch_params.weak_pc_ldo)
+        .unwrap_or(false);
     let client = build_http_client()?;
     let (root, cdn_used) = fetch_manifest_with_fallback(&client, &cancel).await?;
-    let flat = flatten_manifest(&root, false);
+    let flat = flatten_manifest(&root, future_variant);
 
     let app_clone = app.clone();
     let cancel_clone = Arc::clone(&cancel);
@@ -820,9 +825,14 @@ pub async fn install_game_updates(
         },
     );
 
+    let future_variant = state
+        .config
+        .lock()
+        .map(|c| c.launch_params.new_graphics && !c.launch_params.weak_pc_ldo)
+        .unwrap_or(false);
     let client = build_http_client()?;
     let (root, cdn_used) = fetch_manifest_with_fallback(&client, &cancel).await?;
-    let flat = flatten_manifest(&root, false);
+    let flat = flatten_manifest(&root, future_variant);
 
     let app_clone = app.clone();
     let cancel_clone = Arc::clone(&cancel);
