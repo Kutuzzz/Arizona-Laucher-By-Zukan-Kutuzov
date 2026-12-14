@@ -202,6 +202,8 @@ export function ChatlogView({ winterMode, onNotify }: ChatlogViewProps) {
               <input
                 type="text"
                 className="dock-input"
+                autoComplete="off"
+                spellCheck={false}
                 style={{ fontSize: 12.5 }}
                 placeholder="Поиск по нику, фразе, сумме..."
                 value={query}

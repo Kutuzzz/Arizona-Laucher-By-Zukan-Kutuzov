@@ -157,6 +157,8 @@ export function CompactView({
                 type="text"
                 className="dock-input"
                 maxLength={20}
+                autoComplete="off"
+                spellCheck={false}
                 placeholder="Name_Surname"
                 value={config.nickname}
                 onChange={(e) => onNicknameChange(e.target.value)}
@@ -210,9 +212,7 @@ export function CompactView({
                 }}
               >
                 <option value="">
-                  {config.savedLogins.length > 0
-                    ? `Выбрать вход (${config.savedLogins.length})`
-                    : "Нет избранных"}
+                  {config.savedLogins.length > 0 ? "Выбрать вход" : "Нет избранных"}
                 </option>
                 {config.savedLogins.map((entry) => {
                   const srv = servers.find((s) => s.number === entry.serverNumber);

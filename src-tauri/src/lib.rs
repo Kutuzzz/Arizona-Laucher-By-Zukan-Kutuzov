@@ -184,11 +184,12 @@ pub fn run() {
                 }
             }
 
-            let (start_compact, game_path, config_dir) = {
+            let (start_compact, selected_server, game_path, config_dir) = {
                 let state = app.state::<AppState>();
                 let cfg = state.config.lock().ok();
                 (
                     cfg.as_ref().is_some_and(|c| c.appearance.compact_mode),
+                    cfg.as_ref().map(|c| c.selected_server).unwrap_or(1),
                     cfg.as_ref()
                         .map(|c| c.game_path.clone())
                         .unwrap_or_default(),
@@ -198,6 +199,7 @@ pub fn run() {
 
             playtime::ensure_moonloader_bridge(&game_path, &config_dir);
             playtime::spawn_playtime_monitor(app.handle().clone());
+            monitoring::spawn_seasons_preloader(app.handle().clone(), selected_server, config_dir);
 
             if start_compact {
                 if let Some(win) = app.get_webview_window("main") {
@@ -223,6 +225,7 @@ pub fn run() {
             game_update::check_game_updates,
             game_update::install_game_updates,
             game_update::cancel_game_update,
+            monitoring::get_all_seasons,
             monitoring::fetch_server_season,
             monitoring::search_monitoring,
             monitoring::fetch_special_properties,

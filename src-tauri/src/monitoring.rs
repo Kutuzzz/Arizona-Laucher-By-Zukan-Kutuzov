@@ -1,10 +1,16 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tauri::{AppHandle, Emitter};
 
 const MAP_API_BASE: &str = "https://n-api.arizona-rp.com/api/map";
 const CACHE_TTL: Duration = Duration::from_secs(90);
+const SEASONS_CACHE_TTL: Duration = Duration::from_secs(15 * 60);
+const SEASONS_DISK_MAX_AGE_SECS: u64 = 12 * 3600;
+const SEASONS_CACHE_FILE: &str = "seasons_cache.json";
 const STPROP_EXCLUDE_IDS: &[i64] = &[161, 162, 242, 247, 255, 256, 257];
 
 pub const ARIZONA_SERVERS_STATIC: &[(u32, &str, &str)] = &[
@@ -125,12 +131,25 @@ struct ParsedServerMap {
     biz_auction: Vec<MonPropItem>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SeasonInfo {
     pub server_number: u32,
     pub season_id: Option<i32>,
     pub label: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SeasonsDiskCache {
+    updated_at: u64,
+    seasons: Vec<SeasonInfo>,
+}
+
+#[derive(Debug, Clone)]
+struct CachedSeason {
+    info: SeasonInfo,
+    fetched_at: Option<Instant>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -246,13 +265,232 @@ fn map_cache() -> &'static Mutex<HashMap<u32, Arc<ParsedServerMap>>> {
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+fn seasons_cache() -> &'static Mutex<HashMap<u32, CachedSeason>> {
+    static SEASONS: OnceLock<Mutex<HashMap<u32, CachedSeason>>> = OnceLock::new();
+    SEASONS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
 fn http_client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
-        .no_proxy()
-        .timeout(Duration::from_secs(15))
-        .user_agent("ArizonaLauncherByKutuzov/1.3")
-        .build()
-        .map_err(|e| format!("Ошибка HTTP-клиента: {e}"))
+    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .no_proxy()
+                .pool_max_idle_per_host(12)
+                .timeout(Duration::from_secs(15))
+                .user_agent("ArizonaLauncherByKutuzov/1.4")
+                .build()
+                .map_err(|e| format!("Ошибка HTTP-клиента: {e}"))
+        })
+        .clone()
+}
+
+fn unix_now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn snapshot_seasons_map() -> HashMap<u32, SeasonInfo> {
+    seasons_cache()
+        .lock()
+        .map(|guard| {
+            guard
+                .iter()
+                .map(|(&k, v)| (k, v.info.clone()))
+                .collect::<HashMap<_, _>>()
+        })
+        .unwrap_or_default()
+}
+
+fn record_season(server_number: u32, season_id: Option<i32>) -> SeasonInfo {
+    let info = SeasonInfo {
+        server_number,
+        season_id,
+        label: season_label(season_id),
+    };
+    if let Ok(mut guard) = seasons_cache().lock() {
+        guard.insert(
+            server_number,
+            CachedSeason {
+                info: info.clone(),
+                fetched_at: Some(Instant::now()),
+            },
+        );
+    }
+    info
+}
+
+/// Fast zero-allocation scan for `"stateSeason":N` in the API JSON payload
+/// (avoids parsing thousands of house/business objects when preloading seasons).
+fn extract_state_season_from_bytes(bytes: &[u8]) -> Option<i32> {
+    const NEEDLE: &[u8] = b"\"stateSeason\"";
+    // Usually appears near the end of the response; scan the tail first, then full buffer.
+    let scan_slice = |slice: &[u8]| -> Option<i32> {
+        let pos = slice
+            .windows(NEEDLE.len())
+            .rposition(|window| window == NEEDLE)?;
+        let mut idx = pos + NEEDLE.len();
+        while idx < slice.len() && (slice[idx] == b' ' || slice[idx] == b':' || slice[idx] == b'\t')
+        {
+            idx += 1;
+        }
+        let start = idx;
+        if idx < slice.len() && slice[idx] == b'-' {
+            idx += 1;
+        }
+        while idx < slice.len() && slice[idx].is_ascii_digit() {
+            idx += 1;
+        }
+        if idx == start || (idx == start + 1 && slice[start] == b'-') {
+            return None;
+        }
+        std::str::from_utf8(&slice[start..idx])
+            .ok()
+            .and_then(|s| s.parse::<i32>().ok())
+    };
+
+    let tail_len = bytes.len().min(512);
+    if let Some(v) = scan_slice(&bytes[bytes.len() - tail_len..]) {
+        return Some(v);
+    }
+    scan_slice(bytes)
+}
+
+pub fn load_seasons_disk_cache(config_dir: &Path) {
+    let path = config_dir.join(SEASONS_CACHE_FILE);
+    let Ok(raw) = fs::read_to_string(path) else {
+        return;
+    };
+    let Ok(parsed) = serde_json::from_str::<SeasonsDiskCache>(&raw) else {
+        return;
+    };
+    let now = unix_now_secs();
+    if now.saturating_sub(parsed.updated_at) > SEASONS_DISK_MAX_AGE_SECS {
+        return;
+    }
+    if let Ok(mut guard) = seasons_cache().lock() {
+        for item in parsed.seasons {
+            guard.entry(item.server_number).or_insert(CachedSeason {
+                info: item,
+                // Mark as stale for background refresh while immediately available for UI
+                fetched_at: None,
+            });
+        }
+    }
+}
+
+fn save_seasons_disk_cache(config_dir: &Path) {
+    let mut list: Vec<SeasonInfo> = snapshot_seasons_map().into_values().collect();
+    if list.is_empty() {
+        return;
+    }
+    list.sort_by_key(|s| s.server_number);
+    let payload = SeasonsDiskCache {
+        updated_at: unix_now_secs(),
+        seasons: list,
+    };
+    if let Ok(json) = serde_json::to_string(&payload) {
+        let _ = fs::create_dir_all(config_dir);
+        let _ = fs::write(config_dir.join(SEASONS_CACHE_FILE), json);
+    }
+}
+
+async fn fetch_season_fast(
+    client: &reqwest::Client,
+    server_number: u32,
+) -> Result<SeasonInfo, String> {
+    if let Ok(guard) = seasons_cache().lock() {
+        if let Some(cached) = guard.get(&server_number) {
+            if cached
+                .fetched_at
+                .is_some_and(|t| t.elapsed() < SEASONS_CACHE_TTL)
+            {
+                return Ok(cached.info.clone());
+            }
+        }
+    }
+
+    if let Ok(guard) = map_cache().lock() {
+        if let Some(cached) = guard.get(&server_number) {
+            if cached.fetched_at.elapsed() < CACHE_TTL {
+                return Ok(record_season(server_number, cached.season_id));
+            }
+        }
+    }
+
+    let url = format!("{MAP_API_BASE}/{server_number}");
+    let resp = client
+        .get(&url)
+        .send()
+        .await
+        .map_err(|e| format!("Ошибка запроса сезона сервера #{server_number}: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!(
+            "API сервера #{server_number} вернул статус {}",
+            resp.status()
+        ));
+    }
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|e| format!("Ошибка чтения ответа сервера #{server_number}: {e}"))?;
+    let season_id = extract_state_season_from_bytes(&bytes);
+    Ok(record_season(server_number, season_id))
+}
+
+/// Preloads catching seasons for all 33 Arizona servers in background right after app startup.
+pub fn spawn_seasons_preloader(app: AppHandle, priority_server: u32, config_dir: PathBuf) {
+    load_seasons_disk_cache(&config_dir);
+
+    tauri::async_runtime::spawn(async move {
+        let Ok(client) = http_client() else {
+            return;
+        };
+
+        // Fetch selected server first so the Launch screen has fresh season immediately
+        if priority_server > 0
+            && priority_server <= 33
+            && fetch_season_fast(&client, priority_server).await.is_ok()
+        {
+            let _ = app.emit("seasons-updated", snapshot_seasons_map());
+        }
+
+        let sem = Arc::new(tokio::sync::Semaphore::new(8));
+        let mut handles = Vec::new();
+        for &(srv_num, _, _) in ARIZONA_SERVERS_STATIC {
+            if srv_num == priority_server {
+                continue;
+            }
+            let c = client.clone();
+            let s = Arc::clone(&sem);
+            let app_clone = app.clone();
+            handles.push(tokio::spawn(async move {
+                let Ok(_permit) = s.acquire().await else {
+                    return false;
+                };
+                if fetch_season_fast(&c, srv_num).await.is_ok() {
+                    let _ = app_clone.emit("seasons-updated", snapshot_seasons_map());
+                    true
+                } else {
+                    false
+                }
+            }));
+        }
+
+        let mut any_ok = false;
+        for handle in handles {
+            if let Ok(true) = handle.await {
+                any_ok = true;
+            }
+        }
+
+        if any_ok || priority_server > 0 {
+            let _ = app.emit("seasons-updated", snapshot_seasons_map());
+            save_seasons_disk_cache(&config_dir);
+        }
+    });
 }
 
 fn to_prop_item(raw: &RawPropObj, status: &str) -> MonPropItem {
@@ -369,6 +607,7 @@ async fn get_server_map(
     if let Ok(mut guard) = map_cache().lock() {
         guard.insert(server_number, Arc::clone(&parsed));
     }
+    let _ = record_season(server_number, parsed.season_id);
 
     Ok(parsed)
 }
@@ -439,6 +678,11 @@ fn group_by_owner(
 }
 
 #[tauri::command]
+pub fn get_all_seasons() -> HashMap<u32, SeasonInfo> {
+    snapshot_seasons_map()
+}
+
+#[tauri::command]
 pub async fn fetch_server_season(server_number: u32) -> Result<SeasonInfo, String> {
     if server_number == 0 || server_number > 99 {
         return Ok(SeasonInfo {
@@ -447,13 +691,16 @@ pub async fn fetch_server_season(server_number: u32) -> Result<SeasonInfo, Strin
             label: "Нет данных".to_string(),
         });
     }
+    // Serve immediately from disk/memory cache if available
+    if let Ok(guard) = seasons_cache().lock() {
+        if let Some(cached) = guard.get(&server_number) {
+            if cached.info.season_id.is_some() {
+                return Ok(cached.info.clone());
+            }
+        }
+    }
     let client = http_client()?;
-    let map = get_server_map(&client, server_number).await?;
-    Ok(SeasonInfo {
-        server_number,
-        season_id: map.season_id,
-        label: season_label(map.season_id),
-    })
+    fetch_season_fast(&client, server_number).await
 }
 
 #[tauri::command]
@@ -734,5 +981,16 @@ mod tests {
         assert_eq!(parsed.biz_state[0].api_id, 45);
         assert_eq!(parsed.biz_owned.len(), 1);
         assert_eq!(parsed.biz_owned[0].id, 45);
+    }
+
+    #[test]
+    fn extracts_state_season_from_tail_without_full_parse() {
+        let payload =
+            br#"{"houses":{"hasOwner":[]},"businesses":{"onAuction":[]},"stateSeason":3}"#;
+        assert_eq!(extract_state_season_from_bytes(payload), Some(3));
+        let spaced = br#"{"stateSeason" : 2, "other": 1}"#;
+        assert_eq!(extract_state_season_from_bytes(spaced), Some(2));
+        let missing = br#"{"houses":{}}"#;
+        assert_eq!(extract_state_season_from_bytes(missing), None);
     }
 }

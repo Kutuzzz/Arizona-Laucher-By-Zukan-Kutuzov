@@ -384,6 +384,36 @@ export async function onGameUpdateProgress(
   return listen<GameUpdateProgress>("game-update-progress", (event) => handler(event.payload));
 }
 
+export async function getAllSeasons(): Promise<Record<number, SeasonInfo>> {
+  if (!isTauriRuntime()) {
+    const out: Record<number, SeasonInfo> = {};
+    const labels = [
+      { id: 0, label: "По инфе" },
+      { id: 1, label: "Скорострелы" },
+      { id: 2, label: "Автогонки" },
+      { id: 3, label: "По новому" },
+    ];
+    for (const srv of PREVIEW_SERVERS) {
+      const m =
+        srv.number === 8
+          ? { id: 3, label: "По новому" }
+          : srv.number === 1
+            ? { id: 2, label: "Автогонки" }
+            : labels[srv.number % labels.length];
+      out[srv.number] = { serverNumber: srv.number, seasonId: m.id, label: m.label };
+    }
+    return out;
+  }
+  return invoke<Record<number, SeasonInfo>>("get_all_seasons");
+}
+
+export async function onSeasonsUpdated(
+  handler: (seasons: Record<number, SeasonInfo>) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<Record<number, SeasonInfo>>("seasons-updated", (event) => handler(event.payload));
+}
+
 export async function fetchServerSeason(serverNumber: number): Promise<SeasonInfo> {
   if (!isTauriRuntime()) {
     const map: Record<number, { id: number; label: string }> = {

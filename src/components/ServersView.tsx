@@ -3,7 +3,6 @@ import { useEffect, useMemo, useState } from "react";
 import { pingServer } from "../api";
 import type { PlaytimeSnapshot, SavedLogin, SeasonInfo, ServerInfo } from "../types";
 import { PanelFrostDecor } from "./FrostDecor";
-import { seasonAccentColor } from "./LaunchView";
 
 interface ServersViewProps {
   servers: ServerInfo[];
@@ -50,13 +49,6 @@ function formatPlaytime(totalSecs: number): string {
   if (hours === 0) return `${mins} мин`;
   if (mins === 0) return `${hours} ч`;
   return `${hours} ч ${mins} мин`;
-}
-
-function pingColor(ms: number | null | undefined): string {
-  if (ms === null || ms === undefined) return "var(--text-muted)";
-  if (ms <= 75) return "#4ade80";
-  if (ms <= 140) return "#fbbf24";
-  return "#f87171";
 }
 
 function ServerEmblem({ srv, size }: { srv: ServerInfo; size: number }) {
@@ -293,25 +285,8 @@ export function ServersView({
 
                 <div className="s2-stat-tile">
                   <div className="s2-stat-label">Сезон ловли</div>
-                  <div
-                    className="s2-stat-val s2-season-val"
-                    style={{
-                      color: activeSeason
-                        ? seasonAccentColor(activeSeason.seasonId)
-                        : "var(--text-secondary)",
-                    }}
-                  >
-                    {activeSeason ? (
-                      <>
-                        <span
-                          className="season-dot"
-                          style={{ background: seasonAccentColor(activeSeason.seasonId) }}
-                        />
-                        <span>{activeSeason.label}</span>
-                      </>
-                    ) : (
-                      "..."
-                    )}
+                  <div className="s2-stat-val s2-season-val">
+                    {activeSeason ? activeSeason.label : "..."}
                   </div>
                 </div>
 
@@ -319,13 +294,7 @@ export function ServersView({
                   <div className="s2-stat-label">
                     <span>Пинг сервера</span>
                   </div>
-                  <div
-                    className="s2-stat-val"
-                    style={{
-                      color:
-                        activePing === "loading" ? "var(--text-secondary)" : pingColor(activePing),
-                    }}
-                  >
+                  <div className="s2-stat-val">
                     {activePing === "loading"
                       ? "..."
                       : typeof activePing === "number"

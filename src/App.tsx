@@ -7,6 +7,7 @@ import {
   fetchArizonaMods,
   fetchServerSeason,
   fetchServers,
+  getAllSeasons,
   getConfig,
   getPlaytimeSnapshot,
   installArizonaMod,
@@ -16,6 +17,7 @@ import {
   onGameUpdateProgress,
   onModProgress,
   onPlaytimeUpdated,
+  onSeasonsUpdated,
   onTrayLaunchResult,
   openFolder,
   pickGameDirectory,
@@ -95,6 +97,7 @@ export function App() {
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimer = useRef<number | null>(null);
   const seasonFetchingRef = useRef<Set<number>>(new Set());
+  const seasonLoadedRef = useRef<Set<number>>(new Set());
   const autoUpdateRanRef = useRef(false);
 
   const showToast = useCallback((message: string, isError = false) => {
@@ -109,10 +112,13 @@ export function App() {
 
   const ensureSeason = useCallback((serverNumber: number) => {
     if (serverNumber <= 0 || serverNumber > 99) return;
-    if (seasonFetchingRef.current.has(serverNumber)) return;
+    if (seasonLoadedRef.current.has(serverNumber) || seasonFetchingRef.current.has(serverNumber)) {
+      return;
+    }
     seasonFetchingRef.current.add(serverNumber);
     void fetchServerSeason(serverNumber)
       .then((info) => {
+        seasonLoadedRef.current.add(serverNumber);
         setSeasonMap((prev) => ({ ...prev, [serverNumber]: info }));
       })
       .catch(() => {
@@ -204,13 +210,20 @@ export function App() {
           });
         }
         setConfig(loaded);
-        ensureSeason(loaded.selectedServer);
-        const [ptSnap] = await Promise.all([
+        const [ptSnap, cachedSeasons] = await Promise.all([
           getPlaytimeSnapshot().catch(() => null),
+          getAllSeasons().catch(() => ({}) as Record<number, SeasonInfo>),
           refreshServers(true),
           refreshGameCheck(loaded.gamePath),
           refreshMods(true),
         ]);
+        if (mounted && cachedSeasons && Object.keys(cachedSeasons).length > 0) {
+          for (const key of Object.keys(cachedSeasons)) {
+            seasonLoadedRef.current.add(Number(key));
+          }
+          setSeasonMap((prev) => ({ ...prev, ...cachedSeasons }));
+        }
+        ensureSeason(loaded.selectedServer);
         if (mounted && ptSnap) {
           setPlaytime(ptSnap);
         }
@@ -294,6 +307,7 @@ export function App() {
     let unlistenUpd: (() => void) | null = null;
     let unlistenPt: (() => void) | null = null;
     let unlistenTray: (() => void) | null = null;
+    let unlistenSeasons: (() => void) | null = null;
 
     void onModProgress((prog) => setModProgress(prog)).then((fn) => {
       unlistenMod = fn;
@@ -310,12 +324,21 @@ export function App() {
     }).then((fn) => {
       unlistenTray = fn;
     });
+    void onSeasonsUpdated((map) => {
+      for (const key of Object.keys(map)) {
+        seasonLoadedRef.current.add(Number(key));
+      }
+      setSeasonMap((prev) => ({ ...prev, ...map }));
+    }).then((fn) => {
+      unlistenSeasons = fn;
+    });
 
     return () => {
       if (unlistenMod) unlistenMod();
       if (unlistenUpd) unlistenUpd();
       if (unlistenPt) unlistenPt();
       if (unlistenTray) unlistenTray();
+      if (unlistenSeasons) unlistenSeasons();
     };
   }, [showToast]);
 

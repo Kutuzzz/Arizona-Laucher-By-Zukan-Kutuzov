@@ -280,7 +280,7 @@ export function MonitoringView({
           <p className="panel-subtitle">Поиск домов, бизнесов, госов и аукционов Arizona RP</p>
         </div>
 
-        <div className="filter-group">
+        <div className="mon-mode-tabs">
           <button
             type="button"
             className={`btn-ghost ${mode === "search" ? "active" : ""}`}
@@ -347,6 +347,8 @@ export function MonitoringView({
                   <input
                     type="text"
                     className="dock-input tabular"
+                    autoComplete="off"
+                    spellCheck={false}
                     placeholder="Например: 214"
                     value={propIdText}
                     onChange={(e) => setPropIdText(e.target.value.replace(/[^\d]/g, ""))}
@@ -474,6 +476,8 @@ export function MonitoringView({
                       <input
                         type="text"
                         className="dock-input"
+                        autoComplete="off"
+                        spellCheck={false}
                         placeholder="Name_Surname"
                         value={nickname}
                         onChange={(e) => setNickname(e.target.value)}
@@ -618,14 +622,14 @@ export function MonitoringView({
             )}
           </div>
 
-          <div className="scroll-body">
+          <div className="scroll-body mon-results-body">
             {loading ? (
-              <div className="empty-state">
+              <div className="empty-state mon-empty-center">
                 <Loader2 size={24} className="spin" style={{ color: "var(--accent)" }} />
                 <span>Загружаем актуальные данные</span>
               </div>
             ) : errMsg ? (
-              <div className="empty-state" style={{ color: "#fca5a5" }}>
+              <div className="empty-state mon-empty-center" style={{ color: "#fca5a5" }}>
                 <span>{errMsg}</span>
               </div>
             ) : specialRes && specialRes.length > 0 ? (
@@ -771,12 +775,8 @@ export function MonitoringView({
                 )}
               </div>
             ) : (
-              <div className="empty-state">
-                <Search size={26} style={{ color: "var(--text-muted)" }} />
-                <span>
-                  Выберите параметры слева и нажмите «Найти имущество», либо откройте список «В
-                  госе» / «Аукцион» по всем 33 серверам.
-                </span>
+              <div className="mon-empty-center">
+                <Search size={30} style={{ color: "var(--text-muted)", opacity: 0.72 }} />
               </div>
             )}
           </div>

@@ -7,6 +7,7 @@
 }
 
 :root {
+  color-scheme: dark;
   --font-sans:
     "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system,
     sans-serif;
@@ -76,9 +77,26 @@ select {
 }
 
 button:focus-visible,
-input:focus-visible,
 select:focus-visible {
   box-shadow: 0 0 0 2px var(--accent-border);
+}
+
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type="number"] {
+  appearance: textfield;
+}
+
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--text-primary);
+  -webkit-box-shadow: 0 0 0 1000px transparent inset;
+  transition: background-color 99999s ease-in-out 0s;
 }
 
 .tabular {
@@ -431,11 +449,11 @@ select:focus-visible {
 
 .badge-snow-cap {
   position: absolute;
-  top: -7px;
-  left: 5px;
-  right: 5px;
-  width: calc(100% - 10px);
-  height: 8px;
+  top: -5px;
+  left: 6px;
+  right: 6px;
+  width: calc(100% - 12px);
+  height: 6px;
   pointer-events: none;
   z-index: 4;
 }
@@ -554,11 +572,11 @@ select:focus-visible {
 
 .chip-snow-cap {
   position: absolute;
-  top: -6px;
-  left: 5px;
-  right: 5px;
-  width: calc(100% - 10px);
-  height: 7px;
+  top: -4px;
+  left: 6px;
+  right: 6px;
+  width: calc(100% - 12px);
+  height: 5px;
   pointer-events: none;
   z-index: 4;
 }
@@ -599,11 +617,11 @@ select:focus-visible {
 
 .nav-snow-cap {
   position: absolute;
-  top: -8px;
-  left: 6px;
-  right: 6px;
-  width: calc(100% - 12px);
-  height: 9px;
+  top: -6px;
+  left: 7px;
+  right: 7px;
+  width: calc(100% - 14px);
+  height: 7px;
   pointer-events: none;
   z-index: 4;
 }
@@ -617,7 +635,7 @@ select:focus-visible {
   object-fit: cover;
   pointer-events: none;
   z-index: 1;
-  opacity: 0.64;
+  opacity: 0.5;
   mix-blend-mode: screen;
 }
 
@@ -821,14 +839,14 @@ select:focus-visible {
 
 .capsule-snow-cap {
   position: absolute;
-  top: -11px;
-  left: 6px;
-  right: 6px;
-  width: calc(100% - 12px);
-  height: 12px;
+  top: -8px;
+  left: 8px;
+  right: 8px;
+  width: calc(100% - 16px);
+  height: 9px;
   pointer-events: none;
   z-index: 4;
-  filter: drop-shadow(0 1px 2px rgba(5, 14, 28, 0.45));
+  filter: drop-shadow(0 1px 2px rgba(5, 14, 28, 0.38));
 }
 
 .capsule-frost-img {
@@ -841,7 +859,7 @@ select:focus-visible {
   pointer-events: none;
   z-index: 1;
   mix-blend-mode: screen;
-  opacity: 0.78;
+  opacity: 0.68;
 }
 
 .dock-cell,
@@ -853,11 +871,11 @@ select:focus-visible {
 
 .btn-snow-cap {
   position: absolute;
-  top: -6px;
-  left: 6px;
-  right: 6px;
-  width: calc(100% - 12px);
-  height: 7px;
+  top: -4px;
+  left: 7px;
+  right: 7px;
+  width: calc(100% - 14px);
+  height: 5px;
   pointer-events: none;
   z-index: 4;
 }
@@ -939,12 +957,24 @@ select:focus-visible {
 }
 
 .dock-input {
+  position: relative;
+  top: -1.5px;
   width: 100%;
+  height: 100%;
+  padding: 0;
+  margin: 0;
   border: none;
   background: transparent;
   font-size: 13.5px;
+  line-height: 1;
   font-weight: 500;
   color: var(--text-primary);
+}
+
+.dock-input:focus,
+.dock-input:focus-visible {
+  outline: none;
+  box-shadow: none;
 }
 
 .dock-input::placeholder {
@@ -963,10 +993,20 @@ select:focus-visible {
   justify-content: space-between;
   gap: 8px;
   font-size: 13.5px;
+  line-height: 1;
   font-weight: 500;
   color: var(--text-primary);
   cursor: pointer;
   transition: border-color 140ms ease;
+}
+
+.dock-select-text {
+  position: relative;
+  top: -0.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.2;
 }
 
 .dock-select-btn:hover,
@@ -1038,26 +1078,26 @@ select:focus-visible {
 
 .panel-snow-cap {
   position: absolute;
-  top: -11px;
-  left: 10px;
-  right: 10px;
-  width: calc(100% - 20px);
-  height: 12px;
+  top: -8px;
+  left: 12px;
+  right: 12px;
+  width: calc(100% - 24px);
+  height: 9px;
   pointer-events: none;
   z-index: 5;
-  filter: drop-shadow(0 1px 2px rgba(5, 14, 28, 0.45));
+  filter: drop-shadow(0 1px 2px rgba(5, 14, 28, 0.36));
 }
 
 .popover-snow-cap {
   position: absolute;
-  top: -9px;
-  left: 8px;
-  right: 8px;
-  width: calc(100% - 16px);
-  height: 10px;
+  top: -6px;
+  left: 10px;
+  right: 10px;
+  width: calc(100% - 20px);
+  height: 7px;
   pointer-events: none;
   z-index: 5;
-  filter: drop-shadow(0 1px 2px rgba(5, 14, 28, 0.4));
+  filter: drop-shadow(0 1px 2px rgba(5, 14, 28, 0.34));
 }
 
 .panel-frost-clip {
@@ -1074,10 +1114,10 @@ select:focus-visible {
   top: 0;
   left: 0;
   width: 100%;
-  height: 88px;
+  height: 68px;
   object-fit: cover;
   mix-blend-mode: screen;
-  opacity: 0.38;
+  opacity: 0.44;
   -webkit-mask-image: linear-gradient(180deg, #000000 0%, transparent 100%);
   mask-image: linear-gradient(180deg, #000000 0%, transparent 100%);
 }
@@ -1087,10 +1127,10 @@ select:focus-visible {
   top: 0;
   left: 0;
   width: 100%;
-  height: 54px;
+  height: 46px;
   object-fit: cover;
   mix-blend-mode: screen;
-  opacity: 0.46;
+  opacity: 0.44;
   -webkit-mask-image: linear-gradient(180deg, #000000 0%, transparent 100%);
   mask-image: linear-gradient(180deg, #000000 0%, transparent 100%);
 }
@@ -2418,6 +2458,18 @@ select:focus-visible {
 /* ============================================================
    Monitoring View (Kutuzov Helper)
    ============================================================ */
+.mon-mode-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(84px, 1fr));
+  gap: 6px;
+}
+
+.mon-mode-tabs > button {
+  width: 100%;
+  justify-content: center;
+  padding: 0 10px;
+}
+
 .mon-layout {
   position: relative;
   z-index: 2;
@@ -2469,6 +2521,22 @@ select:focus-visible {
   justify-content: space-between;
   gap: 10px;
   flex-shrink: 0;
+}
+
+.mon-results-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.mon-empty-center {
+  flex: 1;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 20px;
 }
 
 .mon-result-stack {
@@ -2781,7 +2849,7 @@ select:focus-visible {
 }
 
 /* ============================================================
-   Winter Mode — Subtle Hoarfrost on ALL Interactive Buttons
+   Winter Mode — Crisp, Delicate Crystalline Hoarfrost Rim
    ============================================================ */
 .app-shell[data-winter="true"] .btn-ghost,
 .app-shell[data-winter="true"] .btn-reinstall,
@@ -2792,31 +2860,34 @@ select:focus-visible {
 .app-shell[data-winter="true"] .dock-input-wrap,
 .app-shell[data-winter="true"] .dock-select-btn,
 .app-shell[data-winter="true"] .chatlog-file-btn {
-  border-color: rgba(196, 234, 255, 0.32);
+  border-color: rgba(196, 234, 255, 0.26);
   box-shadow:
-    inset 0 1px 0 rgba(235, 248, 255, 0.34),
-    inset 0 0 16px rgba(186, 230, 253, 0.1);
-  background-image:
-    radial-gradient(circle at 8% 12%, rgba(236, 249, 255, 0.22) 0%, transparent 46%),
-    radial-gradient(circle at 92% 88%, rgba(210, 240, 255, 0.18) 0%, transparent 44%);
+    inset 0 1px 0 rgba(235, 248, 255, 0.24),
+    inset 0 0 8px rgba(186, 230, 253, 0.05);
+  background-image: linear-gradient(
+    180deg,
+    rgba(218, 243, 255, 0.055) 0%,
+    rgba(186, 230, 253, 0.012) 42%,
+    transparent 100%
+  );
 }
 
 .app-shell[data-winter="true"] .btn-accent-sm,
 .app-shell[data-winter="true"] .btn-install-mod {
   background: linear-gradient(155deg, #d6f1ff 0%, #92d8fc 60%, #72c8f5 100%);
-  border: 1px solid rgba(240, 249, 255, 0.68);
+  border: 1px solid rgba(240, 249, 255, 0.64);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.78),
-    0 0 12px rgba(142, 213, 251, 0.24);
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    0 0 10px rgba(142, 213, 251, 0.18);
 }
 
 .app-shell[data-winter="true"] .btn-danger-icon {
-  box-shadow: inset 0 1px 0 rgba(235, 248, 255, 0.28);
+  box-shadow: inset 0 1px 0 rgba(235, 248, 255, 0.24);
 }
 
 .app-shell[data-winter="true"] .switch-btn {
-  border-color: rgba(196, 234, 255, 0.38);
-  box-shadow: inset 0 1px 0 rgba(235, 248, 255, 0.26);
+  border-color: rgba(196, 234, 255, 0.34);
+  box-shadow: inset 0 1px 0 rgba(235, 248, 255, 0.22);
 }
 
 /* Responsive fit for minimum window size (1024x600) */

@@ -89,7 +89,7 @@ export function SettingsView({
       <div className="panel-header">
         <div>
           <h2 className="panel-title">Настройки лаунчера</h2>
-          <p className="panel-subtitle">Arizona Launcher by Kutuzov · v1.4.0</p>
+          <p className="panel-subtitle">Arizona Launcher by Kutuzov · v1.4.1</p>
         </div>
       </div>
 
@@ -110,6 +110,8 @@ export function SettingsView({
                 <input
                   type="text"
                   className="dock-input mono"
+                  autoComplete="off"
+                  spellCheck={false}
                   style={{ fontSize: 12.5 }}
                   placeholder="C:\Games\Arizona launcher"
                   value={config.gamePath}

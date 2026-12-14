@@ -25,23 +25,6 @@ function formatServerNum(num: number): string {
   return num < 10 ? `0${num}` : String(num);
 }
 
-export function seasonAccentColor(seasonId: number | null): string {
-  switch (seasonId) {
-    case 0:
-      return "#a8b4c4";
-    case 1:
-      return "#f87171";
-    case 2:
-      return "#38bdf8";
-    case 3:
-      return "#4ade80";
-    case 4:
-      return "#fbbf24";
-    default:
-      return "#94a3b8";
-  }
-}
-
 export function LaunchView({
   config,
   servers,
@@ -103,8 +86,7 @@ export function LaunchView({
 
         {showSeasonOnHome && season && season.seasonId !== null && (
           <p className="hero-season-plain">
-            Сезон ловли:{" "}
-            <strong style={{ color: seasonAccentColor(season.seasonId) }}>{season.label}</strong>
+            Сезон ловли: <strong style={{ color: "var(--text-primary)" }}>{season.label}</strong>
           </p>
         )}
       </section>
@@ -148,6 +130,8 @@ export function LaunchView({
                 type="text"
                 className="dock-input"
                 maxLength={20}
+                autoComplete="off"
+                spellCheck={false}
                 placeholder="Name_Surname"
                 value={config.nickname}
                 onChange={(e) => onNicknameChange(e.target.value)}
@@ -165,23 +149,16 @@ export function LaunchView({
           <div className="dock-cell">
             <div className="dock-field-label">Сервер</div>
             <button type="button" className="dock-select-btn" onClick={onOpenServersTab}>
-              <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+              <span className="dock-select-text">
                 {srvNum} · {srvName}
               </span>
-              <span
-                className="tabular"
+              <ChevronDown
+                size={13}
                 style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 4,
-                  fontSize: 11.5,
                   color: "var(--text-muted)",
                   flexShrink: 0,
                 }}
-              >
-                {selectedServer ? selectedServer.online : "—"}
-                <ChevronDown size={13} />
-              </span>
+              />
             </button>
           </div>
 
@@ -195,19 +172,16 @@ export function LaunchView({
                 onClick={onToggleSavedMenu}
               >
                 <span
+                  className="dock-select-text"
                   style={{
-                    whiteSpace: "nowrap",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
                     color:
                       config.savedLogins.length === 0 ? "var(--text-muted)" : "var(--text-primary)",
-                    fontSize: 13,
                   }}
                 >
                   {activeSavedMatch
                     ? `${activeSavedMatch.nickname} · ${findServerLabel(activeSavedMatch.serverNumber)}`
                     : config.savedLogins.length > 0
-                      ? `Выбрать вход (${config.savedLogins.length})`
+                      ? "Выбрать вход"
                       : "Нет избранных"}
                 </span>
                 <ChevronDown
