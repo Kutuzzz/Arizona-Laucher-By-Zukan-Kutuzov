@@ -47,33 +47,6 @@
 
 ---
 
-## Скриншоты
-
-<table>
-  <tr>
-    <td align="center">
-      <img src="docs/screenshots/winter.png" alt="Зимний режим" width="420" /><br />
-      <sub>Зимний режим</sub>
-    </td>
-    <td align="center">
-      <img src="docs/screenshots/servers.png" alt="Вкладка Серверы" width="420" /><br />
-      <sub>Серверы, онлайн, пинг и время игры</sub>
-    </td>
-  </tr>
-  <tr>
-    <td align="center">
-      <img src="docs/screenshots/settings.png" alt="Настройки" width="420" /><br />
-      <sub>Настройки и выбор фона</sub>
-    </td>
-    <td align="center">
-      <img src="docs/screenshots/taxes.png" alt="Калькулятор налогов" width="420" /><br />
-      <sub>Калькулятор налогов</sub>
-    </td>
-  </tr>
-</table>
-
----
-
 ## Установка
 
 Готовые сборки лежат в разделе **[Releases](https://github.com/Kutuzzz/Arizona-Laucher-By-Zukan-Kutuzov-Dev/releases)**:
@@ -93,5 +66,3 @@
 pnpm install
 pnpm tauri build
 ```
-
-История версий ведётся в [CHANGELOG.md](CHANGELOG.md).
