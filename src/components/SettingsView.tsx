@@ -195,7 +195,7 @@ export function SettingsView({
       <div className="panel-header">
         <div>
           <h2 className="panel-title">Настройки лаунчера</h2>
-          <p className="panel-subtitle">Arizona Launcher by Kutuzov · v1.7.0</p>
+          <p className="panel-subtitle">Arizona Launcher by Kutuzov · v1.7.1</p>
         </div>
       </div>
 

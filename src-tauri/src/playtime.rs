@@ -9,9 +9,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use sysinfo::{ProcessesToUpdate, System};
 use tauri::{AppHandle, Emitter, Manager};
 
-const LEGACY_BRIDGE_SCRIPT_NAME: &str = "_kutuzov_playtime_bridge.lua";
-const HIDDEN_LOADER_NAME: &str = ".kutuzov_rt.lua";
-const LIB_MODULE_NAME: &str = "kutuzov_bridge.lua";
+const LEGACY_ROOT_SCRIPTS: &[&str] = &["_kutuzov_playtime_bridge.lua", ".kutuzov_rt.lua"];
+const LEGACY_LIB_MODULES: &[&str] = &["kutuzov_bridge.lua"];
+const HIDDEN_LOADER_NAME: &str = "samp_session_sync.lua";
+const LIB_MODULE_NAME: &str = "az_session_runtime.lua";
 const LIVE_SESSION_FILE: &str = "live_session.json";
 const AUTOLOGIN_STATE_FILE: &str = "autologin_state.json";
 const TICK_SECS: u64 = 2;
@@ -184,8 +185,8 @@ pub fn write_autologin_helper_state(
     }
 }
 
-/// Installs the passive session + dialog-autologin helper inside `moonloader/lib/kutuzov_bridge.lua`
-/// with a tiny hidden bootstrapper (and removes the old visible `_kutuzov_playtime_bridge.lua`).
+/// Installs the passive session + dialog-autologin helper inside `moonloader/lib/az_session_runtime.lua`
+/// with a tiny hidden loader `moonloader/samp_session_sync.lua` (removing any legacy files).
 pub fn ensure_moonloader_bridge(game_dir: &str, config_dir: &Path) {
     let gp = game_dir.trim();
     if gp.is_empty() {
@@ -195,11 +196,16 @@ pub fn ensure_moonloader_bridge(game_dir: &str, config_dir: &Path) {
     if !ml_dir.is_dir() {
         return;
     }
-    // Remove legacy visible script from the root moonloader directory
-    let _ = fs::remove_file(ml_dir.join(LEGACY_BRIDGE_SCRIPT_NAME));
-
     let lib_dir = ml_dir.join("lib");
     let _ = fs::create_dir_all(&lib_dir);
+
+    // Remove legacy files from previous launcher versions
+    for legacy in LEGACY_ROOT_SCRIPTS {
+        let _ = fs::remove_file(ml_dir.join(legacy));
+    }
+    for legacy in LEGACY_LIB_MODULES {
+        let _ = fs::remove_file(lib_dir.join(legacy));
+    }
 
     let session_path = config_dir.join(LIVE_SESSION_FILE);
     let escaped_session = session_path
@@ -313,7 +319,7 @@ return M
         let _ = fs::write(&lib_dest, module_code);
     }
 
-    let loader_code = "script_name(\"KutuzovRuntimeBridge\")\nscript_version(\"1.6\")\nfunction main()\n    local ok, mod = pcall(require, \"kutuzov_bridge\")\n    if ok and mod and mod.run then mod.run() end\nend\n";
+    let loader_code = "script_name(\"SAMP Session Sync\")\nscript_version(\"1.7\")\nfunction main()\n    local ok, mod = pcall(require, \"az_session_runtime\")\n    if ok and mod and mod.run then mod.run() end\nend\n";
     let loader_dest = ml_dir.join(HIDDEN_LOADER_NAME);
     if fs::read_to_string(&loader_dest).unwrap_or_default() != loader_code {
         let _ = fs::write(&loader_dest, loader_code);

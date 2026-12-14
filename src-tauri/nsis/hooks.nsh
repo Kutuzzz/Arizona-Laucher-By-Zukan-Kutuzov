@@ -5,6 +5,13 @@
 !define MUI_HEADERIMAGE_UNBITMAP_STRETCH "AspectFitHeight"
 !define MUI_UNICON "${TAURIDIR}\icons\icon.ico"
 
+!macro NSIS_HOOK_PREFINISHPAGE
+  ; Trailing backslash disables NSIS auto-appending "\Arizona Launcher by Kutuzov"
+  ; when choosing a folder via Browse, dropping only the 2 files (.exe + uninstall.exe)
+  ; directly into the chosen Arizona Launcher directory.
+  InstallDir "${PLACEHOLDER_INSTALL_DIR}\"
+!macroend
+
 !macro NSIS_HOOK_POSTINSTALL
   ; Create an explicit Start Menu shortcut for the full uninstaller alongside the app shortcut
   CreateDirectory "$SMPROGRAMS\Arizona Launcher by Kutuzov"

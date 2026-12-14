@@ -995,7 +995,7 @@ export function App() {
                         className="saved-pass-input"
                         autoComplete="off"
                         spellCheck={false}
-                        placeholder="Уникальный пароль (пусто = стандартный)"
+                        placeholder="Уникальный пароль"
                         value={savedPassDraft}
                         onChange={(e) => setSavedPassDraft(e.target.value)}
                         onKeyDown={(e) => {
