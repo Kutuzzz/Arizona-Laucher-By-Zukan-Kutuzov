@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Arizona Launcher by Kutuzov",
-  "mainBinaryName": "Arizona-Launcher-By-Kutuzov",
-  "version": "1.8.1",
+  "mainBinaryName": "Arizona Launcher By Kutuzov",
+  "version": "1.0.0",
   "identifier": "dev.kutuzov.arizona.launcher",
   "build": {
     "beforeDevCommand": "pnpm dev",
@@ -26,8 +26,23 @@
         "fullscreen": false,
         "decorations": false,
         "center": true,
-        "visible": true,
+        "visible": false,
         "backgroundColor": "#080c14"
+      },
+      {
+        "label": "splash",
+        "title": "Arizona Launcher by Kutuzov",
+        "url": "splash.html",
+        "width": 460,
+        "height": 270,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "fullscreen": false,
+        "decorations": false,
+        "center": true,
+        "visible": true,
+        "backgroundColor": "#070b12"
       }
     ],
     "security": {

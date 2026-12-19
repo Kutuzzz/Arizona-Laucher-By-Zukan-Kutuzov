@@ -10,13 +10,59 @@ mod servers;
 
 use config::AppState;
 use monitoring::ARIZONA_SERVERS_STATIC;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    Emitter, LogicalSize, Manager, Size,
+    Emitter, LogicalSize, Manager, Size, WindowEvent,
 };
 
 const TRAY_ID: &str = "main-tray";
+
+struct SplashState(AtomicBool);
+
+async fn reveal_main_and_close_splash(app: &tauri::AppHandle) {
+    let already_done = app.state::<SplashState>().0.swap(true, Ordering::SeqCst);
+    if already_done {
+        return;
+    }
+
+    if let Some(splash) = app.get_webview_window("splash") {
+        let _ = splash.eval("window.__finishSplash && window.__finishSplash()");
+        tokio::time::sleep(Duration::from_millis(220)).await;
+    }
+
+    if let Some(main_win) = app.get_webview_window("main") {
+        let _ = main_win.show();
+        let _ = main_win.unminimize();
+        let _ = main_win.set_focus();
+    }
+
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    if let Some(splash) = app.get_webview_window("splash") {
+        let _ = splash.close();
+    }
+}
+
+#[tauri::command]
+fn update_splash_progress(app: tauri::AppHandle, percent: u8, status: String) {
+    if app.state::<SplashState>().0.load(Ordering::SeqCst) {
+        return;
+    }
+    if let Some(splash) = app.get_webview_window("splash") {
+        let clamped = percent.min(100);
+        let status_json = serde_json::to_string(&status).unwrap_or_else(|_| "\"\"".to_string());
+        let js = format!("window.__setSplash && window.__setSplash({clamped}, {status_json})");
+        let _ = splash.eval(&js);
+    }
+}
+
+#[tauri::command]
+async fn complete_splash(app: tauri::AppHandle) {
+    reveal_main_and_close_splash(&app).await;
+}
 
 const BASE_WIDTH: f64 = 1024.0;
 const BASE_HEIGHT: f64 = 600.0;
@@ -122,6 +168,13 @@ pub fn rebuild_tray_menu(app: &tauri::AppHandle) {
 }
 
 fn restore_main_window(app: &tauri::AppHandle) {
+    if !app.state::<SplashState>().0.load(Ordering::SeqCst) {
+        if let Some(splash) = app.get_webview_window("splash") {
+            let _ = splash.show();
+            let _ = splash.set_focus();
+            return;
+        }
+    }
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
         let _ = window.unminimize();
@@ -168,6 +221,7 @@ fn handle_tray_quick_launch(app: &tauri::AppHandle, idx: usize) {
 pub fn run() {
     tauri::Builder::default()
         .manage(AppState::init())
+        .manage(SplashState(AtomicBool::new(false)))
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             restore_main_window(app);
         }))
@@ -215,13 +269,36 @@ pub fn run() {
             }
             let _ = tray_builder.build(app)?;
 
-            if let Some(win) = app.get_webview_window("main") {
-                if let Ok(win_icon) =
-                    tauri::image::Image::from_bytes(include_bytes!("../icons/128x128.png"))
-                {
-                    let _ = win.set_icon(win_icon);
+            for label in ["main", "splash"] {
+                if let Some(win) = app.get_webview_window(label) {
+                    if let Ok(win_icon) =
+                        tauri::image::Image::from_bytes(include_bytes!("../icons/128x128.png"))
+                    {
+                        let _ = win.set_icon(win_icon);
+                    }
                 }
             }
+
+            if let Some(splash) = app.get_webview_window("splash") {
+                let app_for_close = app.handle().clone();
+                splash.on_window_event(move |event| {
+                    if matches!(event, WindowEvent::Destroyed)
+                        && !app_for_close
+                            .state::<SplashState>()
+                            .0
+                            .load(Ordering::SeqCst)
+                    {
+                        app_for_close.exit(0);
+                    }
+                });
+            }
+
+            // Safety watchdog: never leave splash open indefinitely if frontend init fails
+            let watchdog_app = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(6500)).await;
+                reveal_main_and_close_splash(&watchdog_app).await;
+            });
 
             let (start_compact, selected_server, game_path, config_dir) = {
                 let state = app.state::<AppState>();
@@ -278,6 +355,8 @@ pub fn run() {
             playtime::get_playtime_snapshot,
             set_compact_mode,
             toggle_window_size,
+            update_splash_progress,
+            complete_splash,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Arizona Launcher by Kutuzov");

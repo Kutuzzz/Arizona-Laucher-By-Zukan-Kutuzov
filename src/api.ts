@@ -711,3 +711,21 @@ export async function closeWindow(): Promise<void> {
   if (!isTauriRuntime()) return;
   await getCurrentWindow().close();
 }
+
+export async function updateSplashProgress(percent: number, status: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  try {
+    await invoke("update_splash_progress", { percent, status });
+  } catch {
+    // ignore if splash already closed
+  }
+}
+
+export async function completeSplash(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  try {
+    await invoke("complete_splash");
+  } catch {
+    // ignore if splash already closed
+  }
+}

@@ -14,6 +14,7 @@ import {
   cancelGameUpdate,
   checkGameDir,
   checkGameUpdates,
+  completeSplash,
   fetchArizonaMods,
   fetchServerSeason,
   fetchServers,
@@ -36,6 +37,7 @@ import {
   startGame,
   toggleOfficialSettingsSync,
   uninstallArizonaMod,
+  updateSplashProgress,
 } from "./api";
 import { ChatlogView } from "./components/ChatlogView";
 import { CompactView } from "./components/CompactView";
@@ -186,8 +188,36 @@ export function App() {
 
   useEffect(() => {
     let mounted = true;
+    const initStartedAt = performance.now();
+
+    const preloadImage = (url: string, timeoutMs = 800) =>
+      new Promise<void>((resolve) => {
+        if (!url) {
+          resolve();
+          return;
+        }
+        const img = new Image();
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          resolve();
+        };
+        const timer = window.setTimeout(done, timeoutMs);
+        img.onload = () => {
+          window.clearTimeout(timer);
+          done();
+        };
+        img.onerror = () => {
+          window.clearTimeout(timer);
+          done();
+        };
+        img.src = url;
+      });
+
     const init = async () => {
       try {
+        void updateSplashProgress(28, "Загрузка конфигурации...");
         const loaded = await getConfig();
         if (!mounted) return;
         const qs = new URLSearchParams(window.location.search);
@@ -235,23 +265,59 @@ export function App() {
           });
         }
         setConfig(loaded);
-        const [ptSnap, cachedSeasons] = await Promise.all([
+
+        void updateSplashProgress(56, "Получение списка серверов...");
+        const wallpaperUrl = resolveWallpaperUrl(loaded.appearance.wallpaperId);
+
+        const startupDataPromise = Promise.all([
           getPlaytimeSnapshot().catch(() => null),
           getAllSeasons().catch(() => ({}) as Record<number, SeasonInfo>),
           refreshServers(true),
           refreshGameCheck(loaded.gamePath),
-          refreshMods(true),
+          preloadImage(wallpaperUrl, 850),
         ]);
-        if (mounted && cachedSeasons && Object.keys(cachedSeasons).length > 0) {
-          for (const key of Object.keys(cachedSeasons)) {
-            seasonLoadedRef.current.add(Number(key));
+
+        const softTimeout = new Promise<null>((resolve) => {
+          window.setTimeout(() => resolve(null), 2200);
+        });
+
+        const startupRes = await Promise.race([startupDataPromise, softTimeout]);
+        if (mounted && startupRes) {
+          const [ptSnap, cachedSeasons] = startupRes;
+          if (cachedSeasons && Object.keys(cachedSeasons).length > 0) {
+            for (const key of Object.keys(cachedSeasons)) {
+              seasonLoadedRef.current.add(Number(key));
+            }
+            setSeasonMap((prev) => ({ ...prev, ...cachedSeasons }));
           }
-          setSeasonMap((prev) => ({ ...prev, ...cachedSeasons }));
+          if (ptSnap) {
+            setPlaytime(ptSnap);
+          }
+        } else {
+          // Still hydrate playtime/seasons when the slower network call completes in background
+          void startupDataPromise.then(([ptSnap, cachedSeasons]) => {
+            if (!mounted) return;
+            if (cachedSeasons && Object.keys(cachedSeasons).length > 0) {
+              for (const key of Object.keys(cachedSeasons)) {
+                seasonLoadedRef.current.add(Number(key));
+              }
+              setSeasonMap((prev) => ({ ...prev, ...cachedSeasons }));
+            }
+            if (ptSnap) {
+              setPlaytime(ptSnap);
+            }
+          });
         }
+
         ensureSeason(loaded.selectedServer);
-        if (mounted && ptSnap) {
-          setPlaytime(ptSnap);
+        void refreshMods(true);
+
+        void updateSplashProgress(90, "Подготовка интерфейса...");
+        const elapsed = performance.now() - initStartedAt;
+        if (isTauriRuntime() && elapsed < 680) {
+          await new Promise((resolve) => window.setTimeout(resolve, 680 - elapsed));
         }
+        await completeSplash();
 
         // Auto-check and auto-download missing game updates on launcher start if enabled
         if (
@@ -298,6 +364,7 @@ export function App() {
         }
       } catch (err) {
         showToast(`Ошибка загрузки конфига: ${String(err)}`, true);
+        await completeSplash();
       }
     };
     void init();

@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Arizona Launcher by Kutuzov</title>
+    <style>
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #070b12;
+        color: #f4f6f9;
+        font-family: "Trebuchet MS", "Segoe UI", system-ui, -apple-system, sans-serif;
+        user-select: none;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .splash-root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        padding: 28px 30px 24px;
+        background:
+          radial-gradient(ellipse 72% 64% at 50% 34%, rgba(14, 165, 233, 0.16) 0%, rgba(14, 165, 233, 0.04) 44%, transparent 74%),
+          radial-gradient(ellipse 90% 80% at 50% 100%, rgba(226, 232, 240, 0.06) 0%, transparent 65%),
+          linear-gradient(165deg, #0b121e 0%, #070b12 58%, #05080e 100%);
+        border: 1px solid rgba(255, 255, 255, 0.13);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+        opacity: 0;
+        transform: scale(0.985);
+        animation: splashEnter 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        transition:
+          opacity 210ms cubic-bezier(0.4, 0, 0.2, 1),
+          transform 210ms cubic-bezier(0.4, 0, 0.2, 1);
+      }
+
+      .splash-root.closing {
+        opacity: 0 !important;
+        transform: scale(0.98) !important;
+      }
+
+      @keyframes splashEnter {
+        to {
+          opacity: 1;
+          transform: scale(1);
+        }
+      }
+
+      .splash-grid {
+        position: absolute;
+        inset: 0;
+        background-image:
+          linear-gradient(rgba(255, 255, 255, 0.024) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(255, 255, 255, 0.024) 1px, transparent 1px);
+        background-size: 32px 32px;
+        mask-image: radial-gradient(circle at 50% 42%, rgba(0, 0, 0, 0.72), transparent 76%);
+        -webkit-mask-image: radial-gradient(circle at 50% 42%, rgba(0, 0, 0, 0.72), transparent 76%);
+        pointer-events: none;
+      }
+
+      .splash-center {
+        position: relative;
+        z-index: 2;
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        padding-bottom: 6px;
+      }
+
+      .logo-halo {
+        position: relative;
+        width: 58px;
+        height: 58px;
+        display: grid;
+        place-items: center;
+      }
+
+      .logo-halo::before {
+        content: "";
+        position: absolute;
+        inset: -14px;
+        border-radius: 50%;
+        background: radial-gradient(circle, rgba(14, 165, 233, 0.34) 0%, transparent 70%);
+        filter: blur(8px);
+        animation: haloPulse 2.4s ease-in-out infinite;
+        pointer-events: none;
+      }
+
+      @keyframes haloPulse {
+        0%,
+        100% {
+          opacity: 0.6;
+          transform: scale(0.96);
+        }
+        50% {
+          opacity: 1;
+          transform: scale(1.06);
+        }
+      }
+
+      .logo-svg {
+        position: relative;
+        z-index: 2;
+        width: 56px;
+        height: 56px;
+        display: block;
+        filter: drop-shadow(0 8px 20px rgba(2, 132, 199, 0.28));
+      }
+
+      .brand-block {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+        text-align: center;
+      }
+
+      .brand-name {
+        font-size: 22px;
+        font-weight: 700;
+        letter-spacing: 0.015em;
+        line-height: 1.15;
+        color: #f4f6f9;
+      }
+
+      .brand-author {
+        font-size: 10.5px;
+        font-weight: 600;
+        letter-spacing: 0.2em;
+        text-transform: uppercase;
+        color: #8fa3bd;
+      }
+
+      .splash-footer {
+        position: relative;
+        z-index: 2;
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+      }
+
+      .status-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        font-size: 12px;
+        line-height: 1.2;
+      }
+
+      .status-text {
+        color: #9eb0c7;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .status-pct {
+        color: #dbe6f5;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        flex-shrink: 0;
+      }
+
+      .progress-track {
+        position: relative;
+        width: 100%;
+        height: 3px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.1);
+        overflow: hidden;
+      }
+
+      .progress-fill {
+        position: relative;
+        height: 100%;
+        width: 12%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #0284c7 0%, #38bdf8 55%, #e2e8f0 100%);
+        box-shadow: 0 0 12px rgba(56, 189, 248, 0.55);
+        transition: width 280ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .progress-fill::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(
+          90deg,
+          transparent 0%,
+          rgba(255, 255, 255, 0.55) 50%,
+          transparent 100%
+        );
+        transform: translateX(-100%);
+        animation: shimmer 1.4s ease-in-out infinite;
+      }
+
+      @keyframes shimmer {
+        to {
+          transform: translateX(160%);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="splashRoot" class="splash-root" data-tauri-drag-region>
+      <div class="splash-grid" aria-hidden="true"></div>
+
+      <div class="splash-center" data-tauri-drag-region>
+        <div class="logo-halo" data-tauri-drag-region>
+          <svg class="logo-svg" viewBox="0 0 40 40" aria-hidden="true" data-tauri-drag-region>
+            <defs>
+              <linearGradient id="vegasSplash" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#38bdf8" />
+                <stop offset="55%" stop-color="#0ea5e9" />
+                <stop offset="100%" stop-color="#0284c7" />
+              </linearGradient>
+            </defs>
+            <rect
+              x="2"
+              y="2"
+              width="36"
+              height="36"
+              rx="2.5"
+              fill="#05070a"
+              stroke="url(#vegasSplash)"
+              stroke-width="2.6"
+            />
+            <path
+              d="M13 10 H16.8 V19 L25 10 H29.5 L20.8 19.6 L30 30.5 H25.2 L17.9 21.8 L16.8 23.1 V30.5 H13 Z"
+              fill="url(#vegasSplash)"
+            />
+          </svg>
+        </div>
+
+        <div class="brand-block" data-tauri-drag-region>
+          <div class="brand-name" data-tauri-drag-region>Arizona Launcher</div>
+          <div class="brand-author" data-tauri-drag-region>by Kutuzov</div>
+        </div>
+      </div>
+
+      <div class="splash-footer" data-tauri-drag-region>
+        <div class="status-row">
+          <span id="statusText" class="status-text">Инициализация...</span>
+          <span id="statusPct" class="status-pct">12%</span>
+        </div>
+        <div class="progress-track">
+          <div id="progressFill" class="progress-fill"></div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      (function () {
+        var fill = document.getElementById("progressFill");
+        var txt = document.getElementById("statusText");
+        var pctEl = document.getElementById("statusPct");
+        var root = document.getElementById("splashRoot");
+        var currentPct = 12;
+
+        window.__setSplash = function (pct, status) {
+          var next = Math.max(currentPct, Math.min(100, Math.round(Number(pct) || 0)));
+          currentPct = next;
+          if (fill) fill.style.width = next + "%";
+          if (pctEl) pctEl.textContent = next + "%";
+          if (txt && typeof status === "string" && status.length > 0) {
+            txt.textContent = status;
+          }
+        };
+
+        window.__finishSplash = function () {
+          window.__setSplash(100, "Готово");
+          if (root) root.classList.add("closing");
+        };
+
+        // Smooth ambient progress nudge while WebView2 boots main React bundle
+        var bootTimer = setInterval(function () {
+          if (currentPct >= 34) {
+            clearInterval(bootTimer);
+            return;
+          }
+          currentPct += 2;
+          if (fill) fill.style.width = currentPct + "%";
+          if (pctEl) pctEl.textContent = currentPct + "%";
+        }, 120);
+      })();
+    </script>
+  </body>
+</html>
