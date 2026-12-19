@@ -600,7 +600,7 @@ async fn download_entry(
     entry: &ManifestEntry,
     dest: &Path,
     cancel: &AtomicBool,
-    on_chunk: &mut impl FnMut(u64),
+    on_progress: &mut impl FnMut(u64),
 ) -> Result<(), String> {
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent)
@@ -620,6 +620,7 @@ async fn download_entry(
             let _ = fs::remove_file(&staged);
             return Err("Загрузка отменена пользователем".to_string());
         }
+        on_progress(0);
         let url = file_url(cdn, &entry.source_rel);
         let resp = match client.get(&url).send().await {
             Ok(r) if r.status().is_success() => r,
@@ -638,6 +639,7 @@ async fn download_entry(
         let mut hasher = Md5::new();
         let mut stream = resp;
         let mut write_failed = false;
+        let mut attempt_bytes: u64 = 0;
 
         loop {
             if cancel.load(Ordering::Relaxed) {
@@ -653,7 +655,8 @@ async fn download_entry(
                         break;
                     }
                     hasher.update(&bytes);
-                    on_chunk(bytes.len() as u64);
+                    attempt_bytes += bytes.len() as u64;
+                    on_progress(attempt_bytes);
                 }
                 Ok(Ok(None)) => break,
                 Ok(Err(e)) => {
@@ -928,28 +931,41 @@ pub async fn install_game_updates(
                     },
                 );
 
-                download_entry(&client, &cdns, &item.entry, &dest, &cancel, &mut |chunk| {
-                    downloaded_bytes += chunk;
-                    speed_window_bytes += chunk;
-                    let elapsed = speed_window_start.elapsed();
-                    if elapsed >= Duration::from_millis(250) {
-                        current_speed = (speed_window_bytes as f64 / elapsed.as_secs_f64()) as u64;
-                        speed_window_start = Instant::now();
-                        speed_window_bytes = 0;
-                        let _ = app.emit(
-                            "game-update-progress",
-                            GameUpdateProgress {
-                                stage: "downloading".to_string(),
-                                files_done: downloaded_files,
-                                files_total,
-                                bytes_done: downloaded_bytes,
-                                bytes_total,
-                                current_file: rel_label.clone(),
-                                speed_bps: current_speed,
-                            },
-                        );
-                    }
-                })
+                let file_base_bytes = downloaded_bytes;
+                let mut prev_attempt_bytes: u64 = 0;
+
+                download_entry(
+                    &client,
+                    &cdns,
+                    &item.entry,
+                    &dest,
+                    &cancel,
+                    &mut |attempt_bytes| {
+                        let delta = attempt_bytes.saturating_sub(prev_attempt_bytes);
+                        prev_attempt_bytes = attempt_bytes;
+                        downloaded_bytes = file_base_bytes + attempt_bytes;
+                        speed_window_bytes += delta;
+                        let elapsed = speed_window_start.elapsed();
+                        if elapsed >= Duration::from_millis(250) {
+                            current_speed =
+                                (speed_window_bytes as f64 / elapsed.as_secs_f64()) as u64;
+                            speed_window_start = Instant::now();
+                            speed_window_bytes = 0;
+                            let _ = app.emit(
+                                "game-update-progress",
+                                GameUpdateProgress {
+                                    stage: "downloading".to_string(),
+                                    files_done: downloaded_files,
+                                    files_total,
+                                    bytes_done: downloaded_bytes,
+                                    bytes_total,
+                                    current_file: rel_label.clone(),
+                                    speed_bps: current_speed,
+                                },
+                            );
+                        }
+                    },
+                )
                 .await?;
 
                 downloaded_files += 1;

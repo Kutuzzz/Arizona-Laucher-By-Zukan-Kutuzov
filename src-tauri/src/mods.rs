@@ -232,8 +232,14 @@ pub fn validate_mod_rel_path(rel: &str) -> Result<(), String> {
     if rel.split(['/', '\\']).any(|seg| seg.contains(':')) {
         return Err(format!("Недопустимый сегмент пути мода: {rel}"));
     }
-    if rel.to_ascii_lowercase().ends_with(".exe") {
-        return Err(format!("Загрузка .exe файлов через моды запрещена: {rel}"));
+    let lower = rel.to_ascii_lowercase();
+    const BLOCKED_EXTS: &[&str] = &[
+        ".exe", ".bat", ".cmd", ".ps1", ".vbs", ".scr", ".msi", ".com", ".pif", ".hta",
+    ];
+    if BLOCKED_EXTS.iter().any(|ext| lower.ends_with(ext)) {
+        return Err(format!(
+            "Загрузка исполняемых файлов через моды запрещена: {rel}"
+        ));
     }
     Ok(())
 }
@@ -336,6 +342,10 @@ async fn download_mod_file(
                 continue;
             }
         };
+        if bytes.len() as u64 > MAX_MOD_FILE_BYTES {
+            last_err = format!("Файл {rel_path} превышает допустимый размер");
+            continue;
+        }
         if !expected_md5.is_empty() {
             let mut hasher = Md5::new();
             hasher.update(&bytes);
@@ -403,12 +413,17 @@ pub async fn install_arizona_mod(
     version: String,
     title: String,
 ) -> Result<ModActionResult, String> {
-    let game_path = {
+    let (game_path, prev_added): (String, HashSet<String>) = {
         let guard = state
             .config
             .lock()
             .map_err(|_| "Ошибка блокировки конфига".to_string())?;
-        normalize_game_dir(&guard.game_path)
+        let existing_added = guard
+            .installed_mods
+            .get(&mod_id.to_string())
+            .map(|rec| rec.files.iter().cloned().collect())
+            .unwrap_or_default();
+        (normalize_game_dir(&guard.game_path), existing_added)
     };
     let game_dir = PathBuf::from(&game_path);
     if game_path.is_empty() || !game_dir.join("gta_sa.exe").is_file() {
@@ -472,7 +487,7 @@ pub async fn install_arizona_mod(
         fs::write(&dest, &body)
             .map_err(|e| format!("Не удалось записать {}: {e}", dest.display()))?;
 
-        if existed {
+        if existed && !prev_added.contains(&file.rel_path) {
             replaced.push(file.rel_path.clone());
         } else {
             added.push(file.rel_path.clone());
@@ -609,10 +624,14 @@ mod tests {
 
     #[test]
     fn validates_mod_paths_and_flattens_tree() {
-        assert!(validate_mod_rel_path("moonloader/helper.lua").is_ok());
+        assert!(validate_mod_rel_path("moonloader/sample.lua").is_ok());
         assert!(validate_mod_rel_path("../evil.lua").is_err());
         assert!(validate_mod_rel_path("C:/Windows/win.ini").is_err());
         assert!(validate_mod_rel_path("bin/malware.exe").is_err());
+        assert!(validate_mod_rel_path("scripts/run.bat").is_err());
+        assert!(validate_mod_rel_path("scripts/run.ps1").is_err());
+        assert!(validate_mod_rel_path("scripts/run.vbs").is_err());
+        assert!(validate_mod_rel_path("setup.msi").is_err());
 
         let tree = serde_json::json!([
             {

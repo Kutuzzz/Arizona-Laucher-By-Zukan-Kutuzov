@@ -94,8 +94,32 @@ pub fn format_filename_date(filename: &str) -> String {
     stem.to_string()
 }
 
+const MAX_CHATLOG_READ_BYTES: u64 = 20 * 1024 * 1024;
+
 fn read_text_file(path: &Path) -> Result<String, String> {
-    let bytes = fs::read(path).map_err(|e| format!("Ошибка чтения файла чатлога: {e}"))?;
+    use std::io::{Read, Seek, SeekFrom};
+
+    let mut file = fs::File::open(path).map_err(|e| format!("Ошибка чтения файла чатлога: {e}"))?;
+    let file_len = file
+        .metadata()
+        .map_err(|e| format!("Ошибка чтения файла чатлога: {e}"))?
+        .len();
+
+    let mut bytes = Vec::new();
+    if file_len > MAX_CHATLOG_READ_BYTES {
+        file.seek(SeekFrom::Start(file_len - MAX_CHATLOG_READ_BYTES))
+            .map_err(|e| format!("Ошибка чтения файла чатлога: {e}"))?;
+        file.read_to_end(&mut bytes)
+            .map_err(|e| format!("Ошибка чтения файла чатлога: {e}"))?;
+        // Skip first partial line so UTF-8 and line structure start cleanly
+        if let Some(nl_pos) = bytes.iter().position(|&b| b == b'\n') {
+            bytes.drain(..=nl_pos);
+        }
+    } else {
+        file.read_to_end(&mut bytes)
+            .map_err(|e| format!("Ошибка чтения файла чатлога: {e}"))?;
+    }
+
     match String::from_utf8(bytes) {
         Ok(text) => Ok(text),
         Err(err) => Ok(String::from_utf8_lossy(err.as_bytes()).into_owned()),
@@ -135,7 +159,14 @@ fn matches_category_filter(clean: &str, filter: &str) -> bool {
 }
 
 fn safe_chatlog_path(dir: &Path, filename: &str) -> Result<PathBuf, String> {
-    if filename.contains("..") || filename.contains('\\') || filename.contains('/') {
+    if filename.is_empty()
+        || filename.contains("..")
+        || filename.contains('\\')
+        || filename.contains('/')
+        || filename.contains(':')
+        || filename.contains('\0')
+        || !filename.to_ascii_lowercase().ends_with(".txt")
+    {
         return Err("Недопустимое имя файла чатлога".to_string());
     }
     let path = dir.join(filename);
@@ -334,5 +365,22 @@ mod tests {
             format_filename_date("2026-12-14 02-44-29.txt"),
             "14.12.2026 02:44"
         );
+    }
+
+    #[test]
+    fn rejects_traversal_and_non_txt_chatlog_names() {
+        let dir = std::env::temp_dir().join("az_kutuzov_chatlog_test");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("mkdir");
+        fs::write(dir.join("2026-12-14 02-44-29.txt"), "hello").expect("write txt");
+        fs::write(dir.join("evil.exe"), "bin").expect("write exe");
+
+        assert!(safe_chatlog_path(&dir, "2026-12-14 02-44-29.txt").is_ok());
+        assert!(safe_chatlog_path(&dir, "../secret.txt").is_err());
+        assert!(safe_chatlog_path(&dir, "evil.exe").is_err());
+        assert!(safe_chatlog_path(&dir, "C:evil.txt").is_err());
+        assert!(safe_chatlog_path(&dir, "sub/log.txt").is_err());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

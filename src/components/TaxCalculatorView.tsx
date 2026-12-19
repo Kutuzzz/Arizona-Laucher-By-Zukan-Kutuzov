@@ -362,7 +362,7 @@ export function TaxCalculatorView({ winterMode, onNotify }: TaxCalculatorViewPro
               <div className="tax-hero-stat">
                 <div className="s2-stat-label">Слетит через</div>
                 <div className="tax-hero-value">{result.durationText}</div>
-                <div className="s2-stat-hint">{result.totalHours} часов всего</div>
+                <div className="s2-stat-hint">{pluralHours(result.totalHours)} всего</div>
               </div>
 
               <div className="s2-stat-tile">

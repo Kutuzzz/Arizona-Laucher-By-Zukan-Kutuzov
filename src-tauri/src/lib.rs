@@ -113,17 +113,33 @@ fn toggle_window_size(window: tauri::WebviewWindow) {
     let _ = window.center();
 }
 
-fn resolve_server_ip_and_name(server_number: u32) -> (String, String) {
+fn resolve_server_endpoint(server_number: u32) -> (String, u16, String) {
+    if let Some(live) = servers::get_cached_server(server_number) {
+        let label = if live.is_vice_city {
+            "VC · Vice City".to_string()
+        } else {
+            format!("{:02} · {}", live.number, live.name)
+        };
+        return (live.ip, live.port, label);
+    }
     if server_number == 101 {
-        return ("80.66.82.147".to_string(), "VC · Vice City".to_string());
+        return (
+            "80.66.82.147".to_string(),
+            7777,
+            "VC · Vice City".to_string(),
+        );
     }
     if let Some((_, name, ip)) = ARIZONA_SERVERS_STATIC
         .iter()
         .find(|(num, _, _)| *num == server_number)
     {
-        return ((*ip).to_string(), format!("{server_number:02} · {name}"));
+        return (
+            (*ip).to_string(),
+            7777,
+            format!("{server_number:02} · {name}"),
+        );
     }
-    (String::new(), format!("#{server_number:02}"))
+    (String::new(), 7777, format!("№{server_number:02}"))
 }
 
 fn build_tray_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
@@ -143,7 +159,7 @@ fn build_tray_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         menu.append(&sep1)?;
 
         for (idx, entry) in saved_logins.iter().take(10).enumerate() {
-            let (_, srv_label) = resolve_server_ip_and_name(entry.server_number);
+            let (_, _, srv_label) = resolve_server_endpoint(entry.server_number);
             let label = format!("▶ {} · {}", entry.nickname, srv_label);
             let item = MenuItem::with_id(app, format!("quick:{idx}"), label, true, None::<&str>)?;
             menu.append(&item)?;
@@ -193,7 +209,7 @@ fn handle_tray_quick_launch(app: &tauri::AppHandle, idx: usize) {
     let Some(login) = entry else {
         return;
     };
-    let (ip, _) = resolve_server_ip_and_name(login.server_number);
+    let (ip, port, _) = resolve_server_endpoint(login.server_number);
     if ip.is_empty() {
         return;
     }
@@ -206,7 +222,7 @@ fn handle_tray_quick_launch(app: &tauri::AppHandle, idx: usize) {
             login.nickname,
             login.server_number,
             ip,
-            7777,
+            port,
             None,
             Some(login.autologin_password),
         )
@@ -226,7 +242,6 @@ pub fn run() {
             restore_main_window(app);
         }))
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_shell::init())
         .setup(|app| {
             let menu = build_tray_menu(app.handle())?;
 

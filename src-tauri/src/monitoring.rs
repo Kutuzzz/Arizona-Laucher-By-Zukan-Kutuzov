@@ -256,7 +256,7 @@ fn server_label_by_num(num: u32) -> String {
     if let Some((_, name, _)) = ARIZONA_SERVERS_STATIC.iter().find(|(n, _, _)| *n == num) {
         format!("{num:02} · {name}")
     } else {
-        format!("#{num:02}")
+        format!("№{num:02}")
     }
 }
 
@@ -278,7 +278,7 @@ fn http_client() -> Result<reqwest::Client, String> {
                 .no_proxy()
                 .pool_max_idle_per_host(12)
                 .timeout(Duration::from_secs(15))
-                .user_agent("ArizonaLauncherByKutuzov/1.4")
+                .user_agent("ArizonaLauncherByKutuzov/1.0")
                 .build()
                 .map_err(|e| format!("Ошибка HTTP-клиента: {e}"))
         })

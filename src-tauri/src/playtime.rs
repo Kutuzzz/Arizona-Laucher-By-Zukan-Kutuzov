@@ -144,6 +144,82 @@ fn latest_chatlog_file_since(min_unix_secs: u64) -> Option<PathBuf> {
 }
 
 #[cfg(windows)]
+fn encode_path_for_lua_ansi(path: &Path) -> String {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn WideCharToMultiByte(
+            code_page: u32,
+            flags: u32,
+            wide_str: *const u16,
+            wide_len: i32,
+            multi_byte_str: *mut u8,
+            multi_byte_len: i32,
+            default_char: *const u8,
+            used_default_char: *mut i32,
+        ) -> i32;
+    }
+    const CP_ACP: u32 = 0;
+
+    let wide: Vec<u16> = path.as_os_str().encode_wide().collect();
+    if wide.is_empty() {
+        return String::new();
+    }
+    let bytes: Vec<u8> = unsafe {
+        let needed = WideCharToMultiByte(
+            CP_ACP,
+            0,
+            wide.as_ptr(),
+            wide.len() as i32,
+            core::ptr::null_mut(),
+            0,
+            core::ptr::null(),
+            core::ptr::null_mut(),
+        );
+        if needed > 0 {
+            let mut buf = vec![0u8; needed as usize];
+            let written = WideCharToMultiByte(
+                CP_ACP,
+                0,
+                wide.as_ptr(),
+                wide.len() as i32,
+                buf.as_mut_ptr(),
+                needed,
+                core::ptr::null(),
+                core::ptr::null_mut(),
+            );
+            if written > 0 {
+                buf.truncate(written as usize);
+                buf
+            } else {
+                path.to_string_lossy().as_bytes().to_vec()
+            }
+        } else {
+            path.to_string_lossy().as_bytes().to_vec()
+        }
+    };
+    escape_bytes_for_lua_string(&bytes)
+}
+
+#[cfg(not(windows))]
+fn encode_path_for_lua_ansi(path: &Path) -> String {
+    escape_bytes_for_lua_string(path.to_string_lossy().as_bytes())
+}
+
+fn escape_bytes_for_lua_string(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        match b {
+            b'\\' => out.push_str("\\\\"),
+            b'"' => out.push_str("\\\""),
+            0x20..=0x7E => out.push(b as char),
+            _ => out.push_str(&format!("\\{b:03}")),
+        }
+    }
+    out
+}
+
+#[cfg(windows)]
 fn set_file_hidden(path: &Path) {
     use std::os::windows::ffi::OsStrExt;
     #[link(name = "kernel32")]
@@ -208,15 +284,9 @@ pub fn ensure_moonloader_bridge(game_dir: &str, config_dir: &Path) {
     }
 
     let session_path = config_dir.join(LIVE_SESSION_FILE);
-    let escaped_session = session_path
-        .to_string_lossy()
-        .replace('\\', "\\\\")
-        .replace('"', "\\\"");
+    let escaped_session = encode_path_for_lua_ansi(&session_path);
     let auth_path = config_dir.join(AUTOLOGIN_STATE_FILE);
-    let escaped_auth = auth_path
-        .to_string_lossy()
-        .replace('\\', "\\\\")
-        .replace('"', "\\\"");
+    let escaped_auth = encode_path_for_lua_ansi(&auth_path);
 
     let module_code = format!(
         r#"local M = {{}}
@@ -249,9 +319,37 @@ local function read_autologin_password()
     local raw = f:read("*a")
     f:close()
     if not raw or not raw:find('"enabled":true', 1, true) then return nil end
-    local pass = raw:match('"password":"([^"]*)"')
-    if pass and #pass > 0 then
-        return pass:gsub('\\"', '"'):gsub('\\\\', '\\')
+    local _, val_start = raw:find('"password":"', 1, true)
+    if not val_start then return nil end
+    local out = {{}}
+    local i = val_start + 1
+    local len = #raw
+    while i <= len do
+        local ch = raw:sub(i, i)
+        if ch == '\\' and i < len then
+            local nxt = raw:sub(i + 1, i + 1)
+            if nxt == '"' or nxt == '\\' or nxt == '/' then
+                out[#out + 1] = nxt
+            elseif nxt == 'n' then
+                out[#out + 1] = '\n'
+            elseif nxt == 'r' then
+                out[#out + 1] = '\r'
+            elseif nxt == 't' then
+                out[#out + 1] = '\t'
+            else
+                out[#out + 1] = nxt
+            end
+            i = i + 2
+        elseif ch == '"' then
+            break
+        else
+            out[#out + 1] = ch
+            i = i + 1
+        end
+    end
+    local pass = table.concat(out)
+    if #pass > 0 then
+        return pass
     end
     return nil
 end
@@ -367,6 +465,7 @@ pub fn spawn_playtime_monitor(app: AppHandle) {
         let mut sys = System::new();
         let mut unsaved_ticks: u64 = 0;
         let mut prev_active_server: Option<u32> = None;
+        let mut was_gta_running = false;
 
         loop {
             tokio::time::sleep(Duration::from_secs(TICK_SECS)).await;
@@ -374,6 +473,11 @@ pub fn spawn_playtime_monitor(app: AppHandle) {
             sys.refresh_processes(ProcessesToUpdate::All, true);
             let gta_info = find_gta_process_info(&sys);
             let state = app.state::<AppState>();
+
+            if was_gta_running && gta_info.is_none() {
+                let _ = fs::remove_file(state.config_dir.join(AUTOLOGIN_STATE_FILE));
+            }
+            was_gta_running = gta_info.is_some();
 
             let mut current_playing_server: Option<u32> = None;
 
@@ -384,7 +488,7 @@ pub fn spawn_playtime_monitor(app: AppHandle) {
                     .map(|txt| parse_chatlog_play_state(&txt))
                     .unwrap_or(ChatlogPlayState::Unknown);
 
-                // Priority 1: Passive MoonLoader bridge in moonloader/lib/kutuzov_bridge.lua
+                // Priority 1: Passive MoonLoader bridge in moonloader/lib/az_session_runtime.lua
                 // Requires actual in-world spawned state (never triggers on launch/auth screen!)
                 if let Some(bridge) = read_fresh_bridge(&state.config_dir, gta_start_ts) {
                     let really_playing = bridge.connected
@@ -513,5 +617,15 @@ mod tests {
             parse_chatlog_play_state(&log_after_auth),
             ChatlogPlayState::Playing
         );
+    }
+
+    #[test]
+    fn encodes_cyrillic_windows_path_as_pure_ascii_lua_string() {
+        let p = Path::new(r"C:\Users\Павел\AppData\Roaming\Arizona Launcher\live_session.json");
+        let encoded = encode_path_for_lua_ansi(p);
+        assert!(encoded.is_ascii(), "Lua string literal must be pure ASCII");
+        assert!(encoded.starts_with(r"C:\\Users\\"));
+        assert!(encoded.ends_with(r"\\live_session.json"));
+        assert_eq!(escape_bytes_for_lua_string(br#"a\b"c"#), r#"a\\b\"c"#);
     }
 }

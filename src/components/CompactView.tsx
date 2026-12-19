@@ -219,7 +219,7 @@ export function CompactView({
                   const srv = servers.find((s) => s.number === entry.serverNumber);
                   const srvLabel = srv
                     ? `${srv.isViceCity ? "VC" : padNum(srv.number)} · ${srv.name}`
-                    : `#${padNum(entry.serverNumber)}`;
+                    : `№${padNum(entry.serverNumber)}`;
                   return (
                     <option key={entry.id} value={entry.id}>
                       {entry.nickname} — {srvLabel}

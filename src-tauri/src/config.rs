@@ -717,10 +717,8 @@ pub fn save_config(
             .config
             .lock()
             .map_err(|_| "Ошибка блокировки конфига".to_string())?;
-        // Preserve installed_mods updated by backend mod installer
-        if config.installed_mods.is_empty() && !guard.installed_mods.is_empty() {
-            config.installed_mods = guard.installed_mods.clone();
-        }
+        // Always preserve backend-managed installed_mods so stale UI snapshots never drop mods
+        config.installed_mods = guard.installed_mods.clone();
         // Preserve accumulated playtime tracked in background
         for (&srv, &secs) in &guard.server_playtime_secs {
             let entry = config.server_playtime_secs.entry(srv).or_insert(0);
@@ -876,7 +874,7 @@ mod tests {
     fn parses_official_settings_json() {
         let sample = r#"{
             "arizona": {
-                "userName": "Artem_Torbov",
+                "userName": "Player_One",
                 "gamePath": "C:\\Games\\Arizona launcher",
                 "lastSelectedServerId": 8,
                 "memory": { "value": 2048 },
@@ -890,7 +888,7 @@ mod tests {
             }
         }"#;
         let parsed = parse_official_settings_json(sample).expect("should parse");
-        assert_eq!(parsed.nickname.as_deref(), Some("Artem_Torbov"));
+        assert_eq!(parsed.nickname.as_deref(), Some("Player_One"));
         assert_eq!(
             parsed.game_path.as_deref(),
             Some(r"C:\Games\Arizona launcher")

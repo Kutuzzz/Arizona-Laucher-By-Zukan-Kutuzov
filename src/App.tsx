@@ -220,49 +220,51 @@ export function App() {
         void updateSplashProgress(28, "Загрузка конфигурации...");
         const loaded = await getConfig();
         if (!mounted) return;
-        const qs = new URLSearchParams(window.location.search);
-        const qTab = qs.get("tab") as TabId | null;
-        if (qTab && VALID_TABS.includes(qTab)) {
-          setTab(qTab);
-        }
-        if (qs.get("winter") === "1") {
-          loaded.appearance.winterMode = true;
-        }
-        if (qs.get("compact") === "1") {
-          loaded.appearance.compactMode = true;
-        }
-        const qBg = qs.get("bg");
-        if (qBg) {
-          loaded.appearance.wallpaperId = qBg;
-        }
-        if (qs.get("savedOpen") === "1") {
-          setSavedMenuOpen(true);
-        }
-        if (qs.get("savedPassOpen") === "1") {
-          setSavedMenuOpen(true);
-          if (loaded.savedLogins[0]) {
-            setEditingPassId(loaded.savedLogins[0].id);
-            setSavedPassDraft(loaded.savedLogins[0].autologinPassword ?? "");
+        if (!isTauriRuntime()) {
+          const qs = new URLSearchParams(window.location.search);
+          const qTab = qs.get("tab") as TabId | null;
+          if (qTab && VALID_TABS.includes(qTab)) {
+            setTab(qTab);
           }
-        }
-        if (qs.get("navOpen") === "1") {
-          setNavDrawerOpen(true);
-        }
-        if (qs.get("demoFav") === "1" && loaded.favoriteServers.length === 0) {
-          loaded.favoriteServers = [1, 8];
-        }
-        if (qs.get("demoUpdate") === "1") {
-          setUpdateCheck({
-            upToDate: false,
-            totalManifestFiles: 1842,
-            okFiles: 1839,
-            filesToDownload: 3,
-            downloadBytes: 48_750_000,
-            filesToDelete: 0,
-            dateFixCount: 1,
-            cdnUsed: "https://pc.az-ins.com/release",
-            sampleFiles: ["arizona.asi", "models/arizona_items.img", "cef/assets/hud.pak"],
-          });
+          if (qs.get("winter") === "1") {
+            loaded.appearance.winterMode = true;
+          }
+          if (qs.get("compact") === "1") {
+            loaded.appearance.compactMode = true;
+          }
+          const qBg = qs.get("bg");
+          if (qBg) {
+            loaded.appearance.wallpaperId = qBg;
+          }
+          if (qs.get("savedOpen") === "1") {
+            setSavedMenuOpen(true);
+          }
+          if (qs.get("savedPassOpen") === "1") {
+            setSavedMenuOpen(true);
+            if (loaded.savedLogins[0]) {
+              setEditingPassId(loaded.savedLogins[0].id);
+              setSavedPassDraft(loaded.savedLogins[0].autologinPassword ?? "");
+            }
+          }
+          if (qs.get("navOpen") === "1") {
+            setNavDrawerOpen(true);
+          }
+          if (qs.get("demoFav") === "1" && loaded.favoriteServers.length === 0) {
+            loaded.favoriteServers = [1, 8];
+          }
+          if (qs.get("demoUpdate") === "1") {
+            setUpdateCheck({
+              upToDate: false,
+              totalManifestFiles: 1842,
+              okFiles: 1839,
+              filesToDownload: 3,
+              downloadBytes: 48_750_000,
+              filesToDelete: 0,
+              dateFixCount: 1,
+              cdnUsed: "https://pc.az-ins.com/release",
+              sampleFiles: ["arizona.asi", "models/arizona_items.img", "cef/assets/hud.pak"],
+            });
+          }
         }
         setConfig(loaded);
 
@@ -418,40 +420,67 @@ export function App() {
   }, [savedMenuOpen, navDrawerOpen, editingPassId]);
 
   useEffect(() => {
+    let cancelled = false;
     let unlistenMod: (() => void) | null = null;
     let unlistenUpd: (() => void) | null = null;
     let unlistenPt: (() => void) | null = null;
     let unlistenTray: (() => void) | null = null;
     let unlistenSeasons: (() => void) | null = null;
 
-    void onModProgress((prog) => setModProgress(prog)).then((fn) => {
-      unlistenMod = fn;
-    });
-    void onGameUpdateProgress((prog) => setUpdateProgress(prog)).then((fn) => {
-      unlistenUpd = fn;
-    });
-    void onPlaytimeUpdated((snap) => setPlaytime(snap)).then((fn) => {
-      unlistenPt = fn;
-    });
-    void onTrayLaunchResult((res) => {
-      if (res.success) {
-        setGtaRunning(true);
-      } else {
-        showToast(res.message, true);
-      }
-    }).then((fn) => {
-      unlistenTray = fn;
-    });
-    void onSeasonsUpdated((map) => {
-      for (const key of Object.keys(map)) {
-        seasonLoadedRef.current.add(Number(key));
-      }
-      setSeasonMap((prev) => ({ ...prev, ...map }));
-    }).then((fn) => {
-      unlistenSeasons = fn;
-    });
+    const attach = (promise: Promise<() => void>, assign: (fn: () => void) => void) => {
+      void promise.then((fn) => {
+        if (cancelled) {
+          fn();
+        } else {
+          assign(fn);
+        }
+      });
+    };
+
+    attach(
+      onModProgress((prog) => setModProgress(prog)),
+      (fn) => {
+        unlistenMod = fn;
+      },
+    );
+    attach(
+      onGameUpdateProgress((prog) => setUpdateProgress(prog)),
+      (fn) => {
+        unlistenUpd = fn;
+      },
+    );
+    attach(
+      onPlaytimeUpdated((snap) => setPlaytime(snap)),
+      (fn) => {
+        unlistenPt = fn;
+      },
+    );
+    attach(
+      onTrayLaunchResult((res) => {
+        if (res.success) {
+          setGtaRunning(true);
+        } else {
+          showToast(res.message, true);
+        }
+      }),
+      (fn) => {
+        unlistenTray = fn;
+      },
+    );
+    attach(
+      onSeasonsUpdated((map) => {
+        for (const key of Object.keys(map)) {
+          seasonLoadedRef.current.add(Number(key));
+        }
+        setSeasonMap((prev) => ({ ...prev, ...map }));
+      }),
+      (fn) => {
+        unlistenSeasons = fn;
+      },
+    );
 
     return () => {
+      cancelled = true;
       if (unlistenMod) unlistenMod();
       if (unlistenUpd) unlistenUpd();
       if (unlistenPt) unlistenPt();

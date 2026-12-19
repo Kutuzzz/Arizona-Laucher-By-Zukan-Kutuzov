@@ -2851,7 +2851,7 @@ input:-webkit-autofill:focus {
 }
 
 /* ============================================================
-   Monitoring View (Kutuzov Helper)
+   Monitoring View
    ============================================================ */
 .mon-mode-tabs {
   display: grid;
@@ -3061,7 +3061,7 @@ input:-webkit-autofill:focus {
 }
 
 /* ============================================================
-   Tax Calculator View (Kutuzov Helper)
+   Tax Calculator View
    ============================================================ */
 .tax-layout {
   position: relative;

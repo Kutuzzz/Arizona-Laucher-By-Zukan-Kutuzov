@@ -1,8 +1,21 @@
 use serde::{Deserialize, Serialize};
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 const SERVERS_API_URL: &str = "https://api.arizona-five.com/launcher/servers";
 pub const VICE_CITY_SERVER_NUMBER: u32 = 101;
+
+fn cached_servers_store() -> &'static Mutex<Vec<ServerInfo>> {
+    static STORE: OnceLock<Mutex<Vec<ServerInfo>>> = OnceLock::new();
+    STORE.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+pub fn get_cached_server(number: u32) -> Option<ServerInfo> {
+    cached_servers_store()
+        .lock()
+        .ok()
+        .and_then(|list| list.iter().find(|s| s.number == number).cloned())
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -152,7 +165,11 @@ pub async fn fetch_servers() -> Result<Vec<ServerInfo>, String> {
         .await
         .map_err(|e| format!("Ошибка чтения ответа API: {e}"))?;
 
-    parse_servers_payload(&body)
+    let servers = parse_servers_payload(&body)?;
+    if let Ok(mut store) = cached_servers_store().lock() {
+        *store = servers.clone();
+    }
+    Ok(servers)
 }
 
 #[cfg(test)]

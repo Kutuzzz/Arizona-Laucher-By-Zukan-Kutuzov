@@ -434,7 +434,8 @@ fn spawn_monitor_dialog_auto_confirm(target_pid: u32, native_w: u32, native_h: u
                                         buf.as_mut_ptr() as isize,
                                     );
                                     if got > 0 {
-                                        items.push(String::from_utf16_lossy(&buf[..got as usize]));
+                                        let slice_len = (got as usize).min(buf.len());
+                                        items.push(String::from_utf16_lossy(&buf[..slice_len]));
                                         continue;
                                     }
                                 }
@@ -809,7 +810,7 @@ pub async fn is_gta_running() -> Result<bool, String> {
 #[tauri::command]
 pub fn open_folder(path: String) -> Result<(), String> {
     let target = PathBuf::from(path.trim());
-    if !target.exists() {
+    if !target.is_dir() {
         return Err("Указанная папка не существует".to_string());
     }
     #[cfg(windows)]
@@ -975,5 +976,19 @@ mod tests {
             resolve_effective_autologin_password(&disabled, &saved, "Zukan_Kutuzov", 8, None),
             ""
         );
+    }
+
+    #[test]
+    fn open_folder_rejects_regular_files_and_missing_paths() {
+        let dir = std::env::temp_dir().join("az_kutuzov_open_folder_test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let file = dir.join("not_a_dir.exe");
+        std::fs::write(&file, b"mz").expect("write file");
+
+        assert!(open_folder(file.to_string_lossy().to_string()).is_err());
+        assert!(open_folder(dir.join("nonexistent").to_string_lossy().to_string()).is_err());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

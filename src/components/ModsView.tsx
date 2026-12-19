@@ -42,6 +42,7 @@ export function ModsView({
 }: ModsViewProps) {
   const [filter, setFilter] = useState<ModFilter>("all");
   const [expandedId, setExpandedId] = useState<number | null>(null);
+  const [failedImgIds, setFailedImgIds] = useState<Set<number>>(() => new Set());
 
   const filtered = useMemo(() => {
     if (filter === "installed") {
@@ -118,13 +119,18 @@ export function ModsView({
                   className={`mod-wide-card ${mod.installed ? "installed" : ""}`}
                 >
                   <div className="mod-wide-media">
-                    {mod.imageUrl ? (
+                    {mod.imageUrl && !failedImgIds.has(mod.id) ? (
                       <img
                         src={mod.imageUrl}
                         alt={mod.title}
                         loading="lazy"
-                        onError={(e) => {
-                          e.currentTarget.style.display = "none";
+                        onError={() => {
+                          setFailedImgIds((prev) => {
+                            if (prev.has(mod.id)) return prev;
+                            const next = new Set(prev);
+                            next.add(mod.id);
+                            return next;
+                          });
                         }}
                       />
                     ) : (
