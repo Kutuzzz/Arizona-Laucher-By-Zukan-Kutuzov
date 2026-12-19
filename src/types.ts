@@ -1,5 +1,7 @@
 export type TabId = "launch" | "servers" | "mods" | "monitoring" | "taxes" | "chatlog" | "settings";
 
+export type GamePhase = "idle" | "starting" | "connecting" | "in_game";
+
 export interface SavedLogin {
   id: string;
   nickname: string;

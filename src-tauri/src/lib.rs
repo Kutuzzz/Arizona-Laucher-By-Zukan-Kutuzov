@@ -368,6 +368,7 @@ pub fn run() {
             chatlog::search_all_chatlogs,
             chatlog::open_chatlog_folder,
             playtime::get_playtime_snapshot,
+            playtime::get_game_phase,
             set_compact_mode,
             toggle_window_size,
             update_splash_progress,

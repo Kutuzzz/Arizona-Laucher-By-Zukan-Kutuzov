@@ -20,11 +20,13 @@ import {
   fetchServers,
   getAllSeasons,
   getConfig,
+  getGamePhase,
   getPlaytimeSnapshot,
   installArizonaMod,
   installGameUpdates,
   isGtaRunning,
   isTauriRuntime,
+  onGamePhaseUpdated,
   onGameUpdateProgress,
   onModProgress,
   onPlaytimeUpdated,
@@ -53,6 +55,7 @@ import { TitleBar } from "./components/TitleBar";
 import type {
   ArizonaModItem,
   GameCheckStatus,
+  GamePhase,
   GameUpdateCheckResult,
   GameUpdateProgress,
   LauncherConfig,
@@ -104,7 +107,7 @@ export function App() {
     activeServer: null,
     inGameActive: false,
   });
-  const [gtaRunning, setGtaRunning] = useState(false);
+  const [gamePhase, setGamePhase] = useState<GamePhase>("idle");
   const [launching, setLaunching] = useState(false);
   const [savedMenuOpen, setSavedMenuOpen] = useState(false);
   const [navDrawerOpen, setNavDrawerOpen] = useState(false);
@@ -265,6 +268,10 @@ export function App() {
               sampleFiles: ["arizona.asi", "models/arizona_items.img", "cef/assets/hud.pak"],
             });
           }
+          const qPhase = qs.get("gamePhase");
+          if (qPhase === "starting" || qPhase === "connecting" || qPhase === "in_game") {
+            setGamePhase(qPhase);
+          }
         }
         setConfig(loaded);
 
@@ -274,6 +281,7 @@ export function App() {
         const startupDataPromise = Promise.all([
           getPlaytimeSnapshot().catch(() => null),
           getAllSeasons().catch(() => ({}) as Record<number, SeasonInfo>),
+          getGamePhase().catch(() => "idle" as GamePhase),
           refreshServers(true),
           refreshGameCheck(loaded.gamePath),
           preloadImage(wallpaperUrl, 850),
@@ -285,7 +293,7 @@ export function App() {
 
         const startupRes = await Promise.race([startupDataPromise, softTimeout]);
         if (mounted && startupRes) {
-          const [ptSnap, cachedSeasons] = startupRes;
+          const [ptSnap, cachedSeasons, initialPhase] = startupRes;
           if (cachedSeasons && Object.keys(cachedSeasons).length > 0) {
             for (const key of Object.keys(cachedSeasons)) {
               seasonLoadedRef.current.add(Number(key));
@@ -295,9 +303,12 @@ export function App() {
           if (ptSnap) {
             setPlaytime(ptSnap);
           }
+          if (isTauriRuntime()) {
+            setGamePhase(initialPhase);
+          }
         } else {
           // Still hydrate playtime/seasons when the slower network call completes in background
-          void startupDataPromise.then(([ptSnap, cachedSeasons]) => {
+          void startupDataPromise.then(([ptSnap, cachedSeasons, initialPhase]) => {
             if (!mounted) return;
             if (cachedSeasons && Object.keys(cachedSeasons).length > 0) {
               for (const key of Object.keys(cachedSeasons)) {
@@ -307,6 +318,9 @@ export function App() {
             }
             if (ptSnap) {
               setPlaytime(ptSnap);
+            }
+            if (isTauriRuntime()) {
+              setGamePhase(initialPhase);
             }
           });
         }
@@ -424,6 +438,7 @@ export function App() {
     let unlistenMod: (() => void) | null = null;
     let unlistenUpd: (() => void) | null = null;
     let unlistenPt: (() => void) | null = null;
+    let unlistenPhase: (() => void) | null = null;
     let unlistenTray: (() => void) | null = null;
     let unlistenSeasons: (() => void) | null = null;
 
@@ -456,9 +471,15 @@ export function App() {
       },
     );
     attach(
+      onGamePhaseUpdated((phase) => setGamePhase(phase)),
+      (fn) => {
+        unlistenPhase = fn;
+      },
+    );
+    attach(
       onTrayLaunchResult((res) => {
         if (res.success) {
-          setGtaRunning(true);
+          setGamePhase((prev) => (prev === "idle" ? "starting" : prev));
         } else {
           showToast(res.message, true);
         }
@@ -484,6 +505,7 @@ export function App() {
       if (unlistenMod) unlistenMod();
       if (unlistenUpd) unlistenUpd();
       if (unlistenPt) unlistenPt();
+      if (unlistenPhase) unlistenPhase();
       if (unlistenTray) unlistenTray();
       if (unlistenSeasons) unlistenSeasons();
     };
@@ -494,8 +516,9 @@ export function App() {
       void refreshServers(true);
     }, 45_000);
     const gtaTimer = window.setInterval(() => {
-      void isGtaRunning()
-        .then(setGtaRunning)
+      if (!isTauriRuntime()) return;
+      void getGamePhase()
+        .then(setGamePhase)
         .catch(() => {});
     }, 3000);
     return () => {
@@ -565,7 +588,7 @@ export function App() {
           autologinPassword: overrides?.autologinPassword,
         });
         if (res.success) {
-          setGtaRunning(true);
+          setGamePhase((prev) => (prev === "idle" ? "starting" : prev));
         } else {
           showToast(res.message, true);
         }
@@ -879,7 +902,7 @@ export function App() {
             servers={servers}
             selectedServer={selectedServer}
             serversLoading={serversLoading}
-            gtaRunning={gtaRunning}
+            gamePhase={gamePhase}
             launching={launching}
             onNicknameChange={(nick) => setConfig({ ...config, nickname: nick })}
             onNicknameCommit={() => void persistConfig(config)}
@@ -895,7 +918,13 @@ export function App() {
               })
             }
             onExitCompact={() => void handleToggleCompactMode(false)}
-            onLaunch={() => void handleLaunchForServer(selectedServer)}
+            onLaunch={() => {
+              if (gamePhase === "in_game") {
+                showToast("Игра уже запущена");
+                return;
+              }
+              void handleLaunchForServer(selectedServer);
+            }}
           />
         </div>
       </div>
@@ -1152,7 +1181,7 @@ export function App() {
               selectedServer={selectedServer}
               season={seasonMap[config.selectedServer] ?? null}
               showSeasonOnHome={config.appearance.showSeasonOnHome}
-              gtaRunning={gtaRunning}
+              gamePhase={gamePhase}
               launching={launching}
               savedMenuOpen={savedMenuOpen}
               navDrawerOpen={navDrawerOpen}
@@ -1180,7 +1209,13 @@ export function App() {
                 setNavDrawerOpen((v) => !v);
               }}
               onAddSavedLogin={handleAddSavedLogin}
-              onLaunch={() => void handleLaunchForServer(selectedServer)}
+              onLaunch={() => {
+                if (gamePhase === "in_game") {
+                  showToast("Игра уже запущена");
+                  return;
+                }
+                void handleLaunchForServer(selectedServer);
+              }}
             />
           ) : (
             <>

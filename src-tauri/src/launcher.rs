@@ -735,6 +735,11 @@ pub async fn launch_game_for_state(
     if let Ok(mut last_srv) = state.last_launched_server.lock() {
         *last_srv = Some(server_number);
     }
+    if let Ok(mut phase_guard) = state.game_phase.lock() {
+        if *phase_guard == "idle" {
+            *phase_guard = "starting".to_string();
+        }
+    }
 
     {
         let mut guard = state

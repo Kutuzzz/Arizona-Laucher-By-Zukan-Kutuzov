@@ -425,8 +425,8 @@ return M
     set_file_hidden(&loader_dest);
 }
 
-fn find_gta_process_info(sys: &System) -> Option<(u64, Option<String>)> {
-    for proc in sys.processes().values() {
+fn find_gta_process_info(sys: &System) -> Option<(u32, u64, Option<String>)> {
+    for (pid, proc) in sys.processes() {
         if !proc
             .name()
             .to_string_lossy()
@@ -443,9 +443,105 @@ fn find_gta_process_info(sys: &System) -> Option<(u64, Option<String>)> {
                 break;
             }
         }
-        return Some((start_ts, cli_ip));
+        return Some((pid.as_u32(), start_ts, cli_ip));
     }
     None
+}
+
+#[cfg(windows)]
+fn has_visible_gta_game_window(target_pid: u32) -> bool {
+    type Hwnd = *mut core::ffi::c_void;
+
+    #[repr(C)]
+    struct Rect {
+        left: i32,
+        top: i32,
+        right: i32,
+        bottom: i32,
+    }
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn EnumWindows(cb: unsafe extern "system" fn(Hwnd, isize) -> i32, lparam: isize) -> i32;
+        fn GetWindowThreadProcessId(hwnd: Hwnd, pid: *mut u32) -> u32;
+        fn IsWindowVisible(hwnd: Hwnd) -> i32;
+        fn GetClassNameW(hwnd: Hwnd, buf: *mut u16, max_count: i32) -> i32;
+        fn GetWindowRect(hwnd: Hwnd, rect: *mut Rect) -> i32;
+    }
+
+    struct WinSearch {
+        target_pid: u32,
+        found: bool,
+    }
+
+    unsafe extern "system" fn enum_cb(hwnd: Hwnd, lparam: isize) -> i32 {
+        let state = &mut *(lparam as *mut WinSearch);
+        let mut pid: u32 = 0;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid != state.target_pid || IsWindowVisible(hwnd) == 0 {
+            return 1;
+        }
+        let mut cls_buf = [0u16; 64];
+        let cls_len = GetClassNameW(hwnd, cls_buf.as_mut_ptr(), cls_buf.len() as i32);
+        if cls_len > 0 {
+            let cls = String::from_utf16_lossy(&cls_buf[..cls_len as usize]);
+            if cls == "#32770" {
+                return 1;
+            }
+        }
+        let mut rect = Rect {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        if GetWindowRect(hwnd, &mut rect) != 0 {
+            let w = rect.right - rect.left;
+            let h = rect.bottom - rect.top;
+            if w >= 400 && h >= 300 {
+                state.found = true;
+                return 0;
+            }
+        }
+        1
+    }
+
+    let mut search = WinSearch {
+        target_pid,
+        found: false,
+    };
+    unsafe {
+        EnumWindows(enum_cb, (&mut search as *mut WinSearch) as isize);
+    }
+    search.found
+}
+
+#[cfg(not(windows))]
+fn has_visible_gta_game_window(_target_pid: u32) -> bool {
+    false
+}
+
+pub fn compute_game_phase(
+    gta_running: bool,
+    in_world_confirmed: bool,
+    has_game_window: bool,
+    has_telemetry: bool,
+    uptime_secs: u64,
+) -> &'static str {
+    if !gta_running {
+        return "idle";
+    }
+    if in_world_confirmed {
+        return "in_game";
+    }
+    if !has_telemetry && has_game_window && uptime_secs >= 25 {
+        return "in_game";
+    }
+    if has_game_window {
+        "connecting"
+    } else {
+        "starting"
+    }
 }
 
 fn read_fresh_bridge(config_dir: &Path, min_ts: u64) -> Option<LiveSessionBridge> {
@@ -465,6 +561,7 @@ pub fn spawn_playtime_monitor(app: AppHandle) {
         let mut sys = System::new();
         let mut unsaved_ticks: u64 = 0;
         let mut prev_active_server: Option<u32> = None;
+        let mut prev_phase = "idle";
         let mut was_gta_running = false;
 
         loop {
@@ -480,17 +577,34 @@ pub fn spawn_playtime_monitor(app: AppHandle) {
             was_gta_running = gta_info.is_some();
 
             let mut current_playing_server: Option<u32> = None;
+            let mut has_game_window = false;
+            let mut has_telemetry = false;
+            let mut uptime_secs: u64 = 0;
 
-            if let Some((gta_start_ts, cli_ip)) = gta_info {
+            if let Some((gta_pid, gta_start_ts, cli_ip)) = gta_info {
+                let now_secs = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(gta_start_ts);
+                uptime_secs = now_secs.saturating_sub(gta_start_ts);
+                has_game_window = has_visible_gta_game_window(gta_pid);
+
                 // Only inspect chatlog files created/modified during THIS gta_sa.exe session!
-                let session_chatlog_state = latest_chatlog_file_since(gta_start_ts)
+                let session_chatlog_file = latest_chatlog_file_since(gta_start_ts);
+                let session_chatlog_state = session_chatlog_file
+                    .as_ref()
                     .and_then(|p| fs::read_to_string(p).ok())
                     .map(|txt| parse_chatlog_play_state(&txt))
                     .unwrap_or(ChatlogPlayState::Unknown);
 
+                let fresh_bridge = read_fresh_bridge(&state.config_dir, gta_start_ts);
+                has_telemetry = fresh_bridge.is_some()
+                    || (session_chatlog_file.is_some()
+                        && session_chatlog_state != ChatlogPlayState::Unknown);
+
                 // Priority 1: Passive MoonLoader bridge in moonloader/lib/az_session_runtime.lua
                 // Requires actual in-world spawned state (never triggers on launch/auth screen!)
-                if let Some(bridge) = read_fresh_bridge(&state.config_dir, gta_start_ts) {
+                if let Some(bridge) = fresh_bridge {
                     let really_playing = bridge.connected
                         && bridge.spawned
                         && bridge.in_world
@@ -505,6 +619,21 @@ pub fn spawn_playtime_monitor(app: AppHandle) {
                     let from_launch = state.last_launched_server.lock().ok().and_then(|g| *g);
                     current_playing_server = from_cli.or(from_launch);
                 }
+            }
+
+            let new_phase = compute_game_phase(
+                was_gta_running,
+                current_playing_server.is_some(),
+                has_game_window,
+                has_telemetry,
+                uptime_secs,
+            );
+            if new_phase != prev_phase {
+                prev_phase = new_phase;
+                if let Ok(mut phase_guard) = state.game_phase.lock() {
+                    *phase_guard = new_phase.to_string();
+                }
+                let _ = app.emit("game-phase-updated", new_phase);
             }
 
             let switched_or_stopped = prev_active_server != current_playing_server;
@@ -550,6 +679,15 @@ pub fn spawn_playtime_monitor(app: AppHandle) {
             }
         }
     });
+}
+
+#[tauri::command]
+pub fn get_game_phase(state: tauri::State<'_, AppState>) -> String {
+    state
+        .game_phase
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_else(|_| "idle".to_string())
 }
 
 #[tauri::command]
@@ -627,5 +765,21 @@ mod tests {
         assert!(encoded.starts_with(r"C:\\Users\\"));
         assert!(encoded.ends_with(r"\\live_session.json"));
         assert_eq!(escape_bytes_for_lua_string(br#"a\b"c"#), r#"a\\b\"c"#);
+    }
+
+    #[test]
+    fn transitions_game_phase_honestly_without_premature_in_game() {
+        assert_eq!(compute_game_phase(false, false, false, false, 0), "idle");
+        assert_eq!(compute_game_phase(true, false, false, false, 1), "starting");
+        assert_eq!(
+            compute_game_phase(true, false, true, true, 10),
+            "connecting"
+        );
+        assert_eq!(
+            compute_game_phase(true, false, true, true, 60),
+            "connecting"
+        );
+        assert_eq!(compute_game_phase(true, true, true, true, 12), "in_game");
+        assert_eq!(compute_game_phase(true, false, true, false, 30), "in_game");
     }
 }

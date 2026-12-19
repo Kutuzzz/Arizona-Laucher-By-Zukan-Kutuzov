@@ -165,7 +165,7 @@ pub struct LauncherConfig {
     pub server_playtime_secs: HashMap<u32, u64>,
     #[serde(default)]
     pub auto_update_on_launch: bool,
-    #[serde(default)]
+    #[serde(default = "default_true")]
     pub use_official_settings: bool,
     #[serde(default)]
     pub official_overrides: Vec<String>,
@@ -194,7 +194,7 @@ impl Default for LauncherConfig {
             installed_mods: HashMap::new(),
             server_playtime_secs: HashMap::new(),
             auto_update_on_launch: false,
-            use_official_settings: false,
+            use_official_settings: true,
             official_overrides: Vec::new(),
             client_user_id: String::new(),
             last_exe_dir: String::new(),
@@ -240,6 +240,7 @@ pub struct AppState {
     pub update_cancel: Arc<AtomicBool>,
     pub last_launched_server: Mutex<Option<u32>>,
     pub active_playing_server: Mutex<Option<u32>>,
+    pub game_phase: Mutex<String>,
 }
 
 impl AppState {
@@ -319,6 +320,7 @@ impl AppState {
             update_cancel: Arc::new(AtomicBool::new(false)),
             last_launched_server: Mutex::new(None),
             active_playing_server: Mutex::new(None),
+            game_phase: Mutex::new("idle".to_string()),
         }
     }
 }
@@ -905,5 +907,13 @@ mod tests {
             normalize_game_dir(r"C:\Games\Arizona launcher\gta_sa.exe"),
             r"C:\Games\Arizona launcher"
         );
+    }
+
+    #[test]
+    fn defaults_use_official_settings_to_enabled() {
+        let cfg = LauncherConfig::default();
+        assert!(cfg.use_official_settings);
+        let parsed: LauncherConfig = serde_json::from_str("{}").expect("empty json defaults");
+        assert!(parsed.use_official_settings);
     }
 }

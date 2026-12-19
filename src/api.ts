@@ -8,6 +8,7 @@ import type {
   ChatlogFileInfo,
   ChatlogSearchHit,
   GameCheckStatus,
+  GamePhase,
   GameUpdateCheckResult,
   GameUpdateInstallResult,
   GameUpdateProgress,
@@ -59,7 +60,7 @@ const PREVIEW_CONFIG: LauncherConfig = {
     "10": 4_200, // 1ч 10мин
   },
   autoUpdateOnLaunch: false,
-  useOfficialSettings: false,
+  useOfficialSettings: true,
   officialOverrides: [],
   clientUserId: "",
   launchParams: {
@@ -341,6 +342,25 @@ export async function startGame(params: {
 export async function isGtaRunning(): Promise<boolean> {
   if (!isTauriRuntime()) return false;
   return invoke<boolean>("is_gta_running");
+}
+
+export async function getGamePhase(): Promise<GamePhase> {
+  if (!isTauriRuntime()) return "idle";
+  const raw = await invoke<string>("get_game_phase");
+  if (raw === "starting" || raw === "connecting" || raw === "in_game") {
+    return raw;
+  }
+  return "idle";
+}
+
+export async function onGamePhaseUpdated(handler: (phase: GamePhase) => void): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<string>("game-phase-updated", (event) => {
+    const raw = event.payload;
+    if (raw === "starting" || raw === "connecting" || raw === "in_game" || raw === "idle") {
+      handler(raw);
+    }
+  });
 }
 
 export async function openFolder(path: string): Promise<void> {

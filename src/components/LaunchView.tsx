@@ -1,6 +1,6 @@
-import { Check, ChevronDown, Loader2, Play, Plus, Settings } from "lucide-react";
+import { ChevronDown, Loader2, Play, Plus, Settings } from "lucide-react";
 import type { ReactNode } from "react";
-import type { LauncherConfig, SeasonInfo, ServerInfo } from "../types";
+import type { GamePhase, LauncherConfig, SeasonInfo, ServerInfo } from "../types";
 import { CapsuleFrostDecor, MiniSnowCap } from "./FrostDecor";
 
 interface LaunchViewProps {
@@ -9,7 +9,7 @@ interface LaunchViewProps {
   selectedServer: ServerInfo | null;
   season: SeasonInfo | null;
   showSeasonOnHome: boolean;
-  gtaRunning: boolean;
+  gamePhase: GamePhase;
   launching: boolean;
   savedMenuOpen: boolean;
   navDrawerOpen: boolean;
@@ -35,7 +35,7 @@ export function LaunchView({
   selectedServer,
   season,
   showSeasonOnHome,
-  gtaRunning,
+  gamePhase,
   launching,
   savedMenuOpen,
   navDrawerOpen,
@@ -54,6 +54,8 @@ export function LaunchView({
   const srvName = selectedServer ? selectedServer.name : "Phoenix";
 
   const winter = config.appearance.winterMode;
+  const playPhase: GamePhase = launching ? "starting" : gamePhase;
+  const isBooting = playPhase === "starting" || playPhase === "connecting";
 
   const findServerLabel = (num: number) => {
     const match = servers.find((s) => s.number === num);
@@ -107,18 +109,23 @@ export function LaunchView({
               <MiniSnowCap active={winter} variant="button" />
               <button
                 type="button"
-                className={`play-btn ${gtaRunning ? "running" : ""} ${winter ? "frosted" : ""}`}
-                disabled={launching}
+                className={`play-btn phase-${playPhase} ${winter ? "frosted" : ""}`}
+                disabled={isBooting}
                 onClick={onLaunch}
               >
-                {launching ? (
+                {playPhase === "starting" ? (
                   <>
                     <Loader2 size={15} className="spin" />
                     <span>Запуск...</span>
                   </>
-                ) : gtaRunning ? (
+                ) : playPhase === "connecting" ? (
                   <>
-                    <Check size={15} strokeWidth={2.5} />
+                    <span className="play-connect-ring" aria-hidden="true" />
+                    <span>Вход...</span>
+                  </>
+                ) : playPhase === "in_game" ? (
+                  <>
+                    <span className="play-live-dot" aria-hidden="true" />
                     <span>В игре</span>
                   </>
                 ) : (
