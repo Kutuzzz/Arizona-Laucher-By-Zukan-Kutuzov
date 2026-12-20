@@ -251,17 +251,17 @@ export function CompactView({
           >
             {playPhase === "starting" ? (
               <>
-                <Loader2 size={15} className="spin" />
+                <Loader2 size={14} className="spin" />
                 <span>Запуск...</span>
               </>
             ) : playPhase === "connecting" ? (
               <>
-                <span className="play-connect-ring" aria-hidden="true" />
+                <Loader2 size={14} className="spin" />
                 <span>Вход...</span>
               </>
             ) : playPhase === "in_game" ? (
               <>
-                <span className="play-live-dot" aria-hidden="true" />
+                <span className="play-status-dot" aria-hidden="true" />
                 <span>В игре</span>
               </>
             ) : (
