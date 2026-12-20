@@ -51,8 +51,8 @@
 
 Готовые сборки лежат в разделе **[Releases](https://github.com/Kutuzzz/Arizona-Laucher-By-Zukan-Kutuzov-Dev/releases)**:
 
-- **`Arizona Launcher By Kutuzov 1.0 x64 Setup.exe`** — установщик. Не создаёт лишних подпапок: при выборе папки Arizona Launcher кладёт в неё только сам `.exe` и `uninstall.exe`. При удалении папка игры не затрагивается.
-- **`Arizona Launcher By Kutuzov.exe`** — портативная версия, можно просто положить в папку с игрой и запустить.
+- **`ArizonaLauncherByKutuzovSetup.exe`** — установщик. Не создаёт лишних подпапок: при выборе папки Arizona Launcher кладёт в неё только сам `Arizona Launcher By Kutuzov.exe` и `uninstall.exe`. При удалении папка игры не затрагивается.
+- **`ArizonaLauncherByKutuzov.exe`** — портативная версия, можно просто положить в папку с игрой и запустить.
 
 Дополнительных программ ставить не нужно, используется встроенный в Windows WebView2.
 
